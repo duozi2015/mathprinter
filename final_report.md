@@ -1,0 +1,121 @@
+# MathPrinter v1 完成报告
+
+## 一、项目概览
+
+一个本地数学绘图工具：输入表达式（含直接粘贴的 LaTeX），得到可缩放、可保存、可多曲线对比的函数图像。
+
+- 界面：tkinter（ttk，深色主题）
+- 计算：NumPy + SymPy
+- 绘图：Matplotlib（`FigureCanvasTkAgg` 内嵌画布）
+- 平台：macOS / Python 3.14 实测通过
+
+## 二、交付物
+
+| 文件 | 说明 |
+|---|---|
+| `main.py` | 启动入口 |
+| `run.sh` | 使用项目 `.venv` 启动 |
+| `mathprinter/latex2expr.py` | LaTeX / Unicode → 普通表达式（递归花括号解析） |
+| `mathprinter/parser.py` | SymPy 白名单解析、超时、求导、化简、NumPy 编译 |
+| `mathprinter/plotter.py` | 采样、断点处理、自动纵轴、Figure 渲染 |
+| `mathprinter/model.py` | 数据类、模式映射、调色板与主题 |
+| `mathprinter/app.py` | tkinter 界面、曲线列表、事件绑定 |
+| `tests/` | 82 个 pytest 用例 |
+| `examples/preview.py` | 无界面生成 7 张示例图 |
+| `design.md` / `plan.md` / `review.md` | 设计、计划、审查记录 |
+| `README.md` | 安装、使用、语法与限制 |
+
+## 三、运行方式
+
+```bash
+cd /Users/doudou_files/Claude/tools/math_printer
+./run.sh
+```
+
+新环境：
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+./run.sh
+```
+
+## 四、已实现功能
+
+1. 三种模式：直角坐标、参数方程、极坐标；
+2. 多曲线叠加：颜色、图例、显示/隐藏、删除、取回编辑；
+3. 直角坐标可叠加一阶导数（虚线）；
+4. LaTeX / Unicode 输入：`\frac`、`\sqrt[n]`、上标、`\sin x`、`\left|...\right|`、`π/θ/√/²` 等；
+5. 隐式乘号：`2x`、`3sin(x)`、`x(x+1)`；
+6. 渐近线断点、分位数自动纵轴、深色主题、中文字体；
+7. **数量级自适应**：`max|y|/min|y| > 1e6` 且全为正时提示切换对数纵轴，
+   对数范围取 `10**percentile(log10(y), [5, 95])`；线性模式大数量级刻度显式写成 `1.5e24`；
+8. 回车绘制、工具栏缩放/平移/保存；
+9. 中文错误提示、3 秒解析超时、危险输入拦截；
+10. 状态栏展示 SymPy 化简结果。
+
+## 五、测试与验收
+
+```
+$ .venv/bin/python -m pytest -q
+82 passed
+```
+
+覆盖范围：
+
+- `test_latex2expr.py`：核心 LaTeX 命令、嵌套 frac/sqrt、包装符与前缀、Unicode、非法环境；
+- `test_parser.py`：向量化求值、隐式乘号/函数应用、常量、LaTeX 全链路、NaN 处理、安全拦截、求导、化简、超时；
+- `test_plotter.py`：采样端点、导数、断点、自动纵轴、极坐标/参数圆、渲染与固定纵轴；
+- `test_app_smoke.py`：真实创建 Tk 窗口、绘制 LaTeX 公式、保存 PNG、错误输入不崩溃。
+
+示例图（`examples/`）已人工核对：直角坐标、渐近线、心形线、李萨如、LaTeX/Unicode、对数纵轴均正确。
+
+## 六、关键实现说明
+
+- **安全**：`parse_expr` 只暴露 SymPy 白名单名字，`__builtins__` 为空，不执行任意代码；额外拦截 `__import__`、`open(`、`eval(` 等。
+- **性能**：SymPy 只负责解析/求导/化简，绘图走 `lambdify` 生成的 NumPy 函数；2000~20000 采样点仍是毫秒级。
+- **数学正确性**：纵向跳变超过自动纵轴跨度一半时插入 NaN，`tan`、`1/x` 不再出现假竖线；纵轴用 2%~98% 分位数，避免渐近线压扁图像。
+- **LaTeX**：自写递归转换器，按花括号配对处理 `\frac`/`\sqrt`/上下标，不依赖脆弱的正则替换。
+
+## 七、环境
+
+- Python 3.14.6（Homebrew）
+- numpy 2.5.5、matplotlib 3.11.2、sympy 1.14.0、pytest 9.2.0
+- 依赖安装在项目内 `.venv`，未污染系统 Python
+- 首次安装时 PyPI 较慢，matplotlib 通过清华镜像完成安装
+
+## 八、已知限制
+
+- 不支持 cases / matrix / 积分号 / 求和号；
+- 不支持复数图像与隐函数；
+- 参数方程、极坐标暂不支持导数曲线；
+- 切换模式会重置对应范围输入；
+- 单条曲线解析超过 3 秒会提示超时。
+
+## 九、后续可选优化
+
+1. 表达式编译结果缓存；
+2. 后台线程解析 + 取消按钮；
+3. 分段函数与隐函数；
+4. 表达式历史与主题切换。
+
+## 十、收尾说明
+
+当前目录不是 git 仓库，因此没有执行合并/建 PR 等分支收尾操作；所有交付物已直接落在工作目录中。
+
+## 十一、`e^{e^{e^{x}}}` 纵轴问题修复
+
+现象：纵轴看起来只有 `0.25 ~ 1.5`。
+
+根因：该函数在 `x ∈ [-10, 10]` 的真实范围是 `0 ~ 3.78e25`，Matplotlib 把刻度显示成
+`0.0 ~ 3.5` 并在左上角标注 `1e25` 偏移量；偏移量很小且不显眼，容易被读成真实范围。
+
+修复内容：
+
+- 新增对数纵轴自动检测：所有有限 y > 0 且 `max|y| / min|y| > 1e6` 时弹窗询问；
+- 对数范围取 `10**percentile(log10(y), [5, 95])`，非正数点置 NaN；
+- 线性模式下数量级 ≥ 1e4 或 < 1e-3 时，刻度直接显示 `1.5e24`，并隐藏 offset 文本；
+- 自动纵轴不再给全正数据加负 padding；
+- 拒绝过一次后记住当前曲线组合，不重复弹窗；
+- 新增 12 个测试（含该表达式的回归测试），总计 82 个。
+

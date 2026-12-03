@@ -1,0 +1,141 @@
+"""界面冒烟测试：需要可用的 GUI 环境，无显示时自动跳过。"""
+
+import tkinter as tk
+
+import pytest
+
+
+def test_app_can_draw_and_save(tmp_path):
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("当前环境没有可用的显示器")
+
+    root.withdraw()
+    try:
+        from mathprinter.app import MathPrinterApp
+
+        app = MathPrinterApp(root)
+        app.expr1_var.set(r"\frac{\sin x}{x}")
+        app.on_draw()
+
+        assert len(app.curves) == 1
+        assert len(app.figure.axes) == 1
+        assert len(app.figure.axes[0].lines) == 1
+
+        root.update()
+        output = tmp_path / "smoke.png"
+        app.figure.savefig(output)
+        assert output.stat().st_size > 1000
+    finally:
+        root.destroy()
+
+
+def test_invalid_expression_is_rejected(tmp_path):
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("当前环境没有可用的显示器")
+
+    root.withdraw()
+    try:
+        from mathprinter.app import MathPrinterApp
+
+        app = MathPrinterApp(root)
+        app.expr1_var.set("sin(")
+        app.on_draw()
+
+        assert app.curves == []
+        assert app.status_label.cget("fg") == "#f38ba8"
+    finally:
+        root.destroy()
+
+
+def _new_root_or_skip():
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("当前环境没有可用的显示器")
+    root.withdraw()
+    return root
+
+
+def test_log_axis_prompt_accept(monkeypatch):
+    root = _new_root_or_skip()
+    from mathprinter import app as app_module
+
+    calls = []
+
+    def fake_ask(*args, **kwargs):
+        calls.append(1)
+        return True
+
+    monkeypatch.setattr(app_module.messagebox, "askyesno", fake_ask)
+
+    try:
+        app = app_module.MathPrinterApp(root)
+        app.expr1_var.set("10^x")
+        app.x_min_var.set("-6")
+        app.x_max_var.set("6")
+        app.on_draw()
+
+        assert len(calls) == 1
+        assert app.log_y_var.get() is True
+        assert app.figure.axes[0].get_yscale() == "log"
+
+        # 已切换为对数轴，不应重复弹窗
+        app.on_draw()
+        assert len(calls) == 1
+    finally:
+        root.destroy()
+
+
+def test_log_axis_prompt_decline_is_remembered(monkeypatch):
+    root = _new_root_or_skip()
+    from mathprinter import app as app_module
+
+    calls = []
+
+    def fake_ask(*args, **kwargs):
+        calls.append(1)
+        return False
+
+    monkeypatch.setattr(app_module.messagebox, "askyesno", fake_ask)
+
+    try:
+        app = app_module.MathPrinterApp(root)
+        app.expr1_var.set("10^x")
+        app.x_min_var.set("-6")
+        app.x_max_var.set("6")
+        app.on_draw()
+
+        assert len(calls) == 1
+        assert app.log_y_var.get() is False
+        assert app.figure.axes[0].get_yscale() == "linear"
+
+        app.on_draw()
+        assert len(calls) == 1
+    finally:
+        root.destroy()
+
+
+def test_nested_exponential_uses_log_axis(monkeypatch):
+    """回归：e^{e^{e^{x}}} 跨越数十个数量级，必须切到对数轴。"""
+    root = _new_root_or_skip()
+    from mathprinter import app as app_module
+
+    monkeypatch.setattr(app_module.messagebox, "askyesno", lambda *a, **k: True)
+
+    try:
+        app = app_module.MathPrinterApp(root)
+        app.expr1_var.set(r"e^{e^{e^{x}}}")
+        app.on_draw()
+
+        ax = app.figure.axes[0]
+        assert ax.get_yscale() == "log"
+        low, high = ax.get_ylim()
+        assert low > 0
+        assert high < 1e12  # 5%~95% 分位不会跟着 1e74 的离群值跑飞
+        assert low < 10 < high
+    finally:
+        root.destroy()

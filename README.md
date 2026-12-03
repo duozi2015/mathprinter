@@ -1,0 +1,156 @@
+# MathPrinter
+
+输入一个数学表达式，直接得到可缩放、可导出、可叠加对比的函数图像。
+
+基于 **tkinter + NumPy + Matplotlib + SymPy**，全部在本地运行。
+
+![直角坐标示例](examples/01_cartesian.png)
+
+## 功能
+
+- **三种绘图模式**：直角坐标 `y=f(x)`、参数方程 `x(t), y(t)`、极坐标 `r(θ)`
+- **多曲线叠加**：曲线列表可显示/隐藏、改颜色、删除、重新编辑
+- **一阶导数**：直角坐标曲线可勾选 `f′`，用虚线画在同一张图上
+- **LaTeX / Unicode 输入**：可以直接粘贴 AI 对话里的公式
+  （`\frac{\sin x}{x}`、`\sqrt{x^2+1}`、`e^{-x^2}`、`x²`、`√x`、`2×π`……）
+- **数学上更可靠**：`tan(x)`、`1/x` 的渐近线自动断开；自动纵轴忽略离群点
+- **数量级自适应**：当数据最大值/最小值超过 1e6 且全为正数时，提示切换对数纵轴；
+  线性模式下大数量级刻度直接显示 `1.5e24`，不再隐藏 `1e25` 偏移量
+- **交互**：回车即绘制；Matplotlib 工具栏支持缩放、平移、保存 PNG/SVG
+- **安全**：表达式走 SymPy 白名单解析，不执行任意代码，3 秒超时保护
+
+## 快速开始
+
+项目内已经创建好 `.venv` 并安装了依赖：
+
+```bash
+./run.sh
+```
+
+如果在新机器上从零开始：
+
+```bash
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+./run.sh
+```
+
+> PyPI 下载慢时可以换镜像：
+> `.venv/bin/python -m pip install -i https://pypi.tuna.tsinghua.edu.cn/simple -r requirements.txt`
+
+## 使用
+
+1. 顶部选择**模式**；
+2. 输入表达式（直角坐标只需一个，参数方程需要两个）；
+3. 按 **回车** 或点击 **绘制**；
+4. 想加第二条曲线？直接改输入框里的表达式再按回车；
+5. 曲线列表里：
+   - 勾选框控制显示/隐藏
+   - `f′` 为同时绘制一阶导数
+   - `✎` 把曲线取回输入框修改
+   - `✕` 删除
+6. 右下角工具栏可以缩放、平移、保存图片。
+
+### 视野与采样
+
+| 控件 | 说明 |
+|---|---|
+| x 范围 | 直角坐标的绘图区间 |
+| t / θ 范围 | 参数方程与极坐标的取值区间（默认 0 ~ 2π） |
+| 采样 | 采样点数，默认 2000；越高越平滑 |
+| 自动纵轴 | 用 2%~98% 分位数定范围，避免渐近线把图压扁 |
+| 对数纵轴 | 手动开关；数据跨多个数量级时也会自动询问。对数模式用 5%~95% 的 log10 分位数定范围 |
+
+> 当所有 y > 0 且 `max|y| / min|y| > 1e6` 时，绘制前会提示是否切换对数纵轴。
+> 选择"否"后，同一组曲线不会重复打扰；修改表达式或范围后会重新判断。
+
+## 表达式语法
+
+| 类型 | 示例 |
+|---|---|
+| 四则与幂 | `2*x + 1`、`x/3`、`x^2`、`2**x` |
+| 隐式乘号 | `2x`、`3sin(x)`、`x(x+1)`、`2π` |
+| 三角 / 反三角 | `sin(x)`、`cos(2x)`、`atan(x)`、`arcsin(x)` |
+| 双曲 | `sinh(x)`、`tanh(x)` |
+| 指数对数 | `exp(x)`、`e^x`、`log(x)`、`ln(x)`、`log10(x)`、`log2(x)` |
+| 其它 | `sqrt(x)`、`abs(x)`、`|x|`、`floor(x)`、`sign(x)`、`gamma(x)`、`erf(x)` |
+| 常量 | `pi`、`e` |
+
+### LaTeX 输入示例
+
+| LaTeX | 等价写法 |
+|---|---|
+| `\frac{\sin x}{x}` | `sin(x)/x` |
+| `\sqrt{x^2+1}` | `sqrt(x^2+1)` |
+| `\sqrt[3]{x}` | `x^(1/3)` |
+| `e^{-x^2}` | `exp(-x^2)` |
+| `\left|x\right|` | `abs(x)` |
+| `\sin^2 x` | `sin(x)^2` |
+| `\log_{10}(x)` | `log10(x)` |
+| `$y=\frac{1}{2}x^2$` | `0.5*x^2`（自动去掉 `$` 和 `y=`） |
+
+## 示例图
+
+| 极坐标心形线 | 参数方程李萨如 |
+|---|---|
+| ![](examples/03_polar.png) | ![](examples/04_parametric.png) |
+| **渐近线断点** | **LaTeX / Unicode** |
+| ![](examples/02_discontinuities.png) | ![](examples/05_latex_unicode.png) |
+
+**数量级跨度过大时自动使用对数纵轴：**
+
+![](examples/06_extreme_log.png)
+
+线性纵轴下刻度也会显式写出数量级（`1.5e24`），而不是把 `1e25` 藏在角落：
+
+![](examples/07_linear_ticks.png)
+
+重新生成示例图：
+
+```bash
+.venv/bin/python examples/preview.py
+```
+
+## 项目结构
+
+```
+math_printer/
+├── main.py                 # 启动入口
+├── run.sh                  # 使用 .venv 启动
+├── mathprinter/
+│   ├── latex2expr.py       # LaTeX / Unicode → 普通表达式
+│   ├── parser.py           # SymPy 解析（白名单 + 超时）→ NumPy 函数
+│   ├── plotter.py          # 采样、断点处理、自动纵轴、渲染
+│   ├── model.py            # 数据类与调色板
+│   └── app.py              # tkinter 界面
+├── tests/                  # pytest 单元 / 冒烟测试
+├── examples/preview.py     # 无界面生成示例图
+├── design.md               # 设计文档
+└── plan.md                 # 实现计划
+```
+
+## 测试
+
+```bash
+.venv/bin/python -m pytest -q
+```
+
+覆盖 LaTeX 转换、表达式解析与安全拦截、断点/自动纵轴、三种绘图模式、界面冒烟测试。
+
+## 已知限制
+
+- 不支持分段函数（`cases`）、矩阵、积分号、求和号；
+- 不支持复数图像，只绘制实数值；
+- 单条表达式解析超过 3 秒会提示超时；
+- 参数方程与极坐标暂不支持导数曲线。
+
+## 解析流程
+
+```
+输入文本
+  └─ latex2expr.to_plain      LaTeX / Unicode → 普通表达式
+      └─ SymPy.parse_expr     白名单解析、变量校验、3s 超时
+          └─ lambdify         编译为 NumPy 向量化函数
+              └─ 采样         插入 NaN 断开渐近线
+                  └─ Matplotlib 渲染到内嵌画布
+```
