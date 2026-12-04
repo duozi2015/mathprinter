@@ -17,6 +17,8 @@
 - **数量级自适应**：当数据最大值/最小值超过 1e6 且全为正数时，提示切换对数纵轴；
   线性模式下大数量级刻度直接显示 `1.5e24`，不再隐藏 `1e25` 偏移量
 - **交互**：回车即绘制；Matplotlib 工具栏支持缩放、平移、保存 PNG/SVG
+- **亮色 Apple 风格界面**：玻璃卡片、圆角输入框、分段控件、状态胶囊与克制动效；
+  macOS 下可选启用原生标题栏毛玻璃
 - **安全**：表达式走 SymPy 白名单解析，不执行任意代码，3 秒超时保护
 
 ## 快速开始
@@ -38,6 +40,21 @@ python3 -m venv .venv
 > PyPI 下载慢时可以换镜像：
 > `.venv/bin/python -m pip install -i https://pypi.tuna.tsinghua.edu.cn/simple -r requirements.txt`
 
+### 界面与动效
+
+- 默认使用亮色主题，不提供深浅色切换，保证图表与卡片始终是高对比的浅色。
+- 卡片、输入框、按钮和状态胶囊都由 Pillow 生成圆角/阴影，不依赖系统主题。
+- 模式选择使用 Apple 风格分段控件，选中胶囊会平滑滑动。
+- 拖动窗口时先绘制轻量占位，停止拖动后再生成磨砂纹理，避免窗口缩放卡顿。
+- 需要完全关闭动效（例如录屏或远程桌面）时：
+
+```bash
+MATHPINTER_REDUCED_MOTION=1 ./run.sh
+```
+
+- macOS 原生标题栏毛玻璃是可选的。安装 `pyobjc-framework-Cocoa` 后自动启用；
+  未安装或调用失败时会自动回退到 Pillow 方案，不影响使用。
+
 ## 使用
 
 1. 顶部选择**模式**；
@@ -47,8 +64,8 @@ python3 -m venv .venv
 5. 曲线列表里：
    - 勾选框控制显示/隐藏
    - `f′` 为同时绘制一阶导数
-   - `✎` 把曲线取回输入框修改
-   - `✕` 删除
+   - 点击表达式把曲线取回输入框修改
+   - `×` 删除
 6. 右下角工具栏可以缩放、平移、保存图片。
 
 ### 视野与采样
@@ -121,11 +138,18 @@ math_printer/
 │   ├── latex2expr.py       # LaTeX / Unicode → 普通表达式
 │   ├── parser.py           # SymPy 解析（白名单 + 超时）→ NumPy 函数
 │   ├── plotter.py          # 采样、断点处理、自动纵轴、渲染
-│   ├── model.py            # 数据类与调色板
-│   └── app.py              # tkinter 界面
+│   ├── model.py            # 数据类、亮/暗调色板与图表主题
+│   ├── app.py              # tkinter 界面、曲线列表、事件绑定
+│   └── ui/
+│       ├── theme.py        # 颜色、字体、圆角、动效 token
+│       ├── glass.py        # Pillow 磨砂纹理、圆角卡片、阴影
+│       ├── widgets.py      # GlassCard / RoundedEntry / PillButton / 分段控件等
+│       ├── anim.py         # after() 补间动画与 reduced-motion
+│       └── vibrancy.py     # macOS 原生标题栏毛玻璃（可选）
 ├── tests/                  # pytest 单元 / 冒烟测试
 ├── examples/preview.py     # 无界面生成示例图
-├── design.md               # 设计文档
+├── design.md               # 初版设计文档
+├── design_light.md         # 亮色 Apple 风格改造方案
 └── plan.md                 # 实现计划
 ```
 

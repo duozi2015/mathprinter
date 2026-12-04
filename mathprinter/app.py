@@ -1,8 +1,9 @@
-"""tkinter 界面。"""
+"""tkinter 界面（亮色 Apple 风格）。"""
 
 from __future__ import annotations
 
 import tkinter as tk
+from tkinter import font as tkfont
 from tkinter import messagebox, ttk
 
 import matplotlib
@@ -12,30 +13,40 @@ matplotlib.use("TkAgg")
 import numpy as np
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
 from matplotlib.figure import Figure
+from PIL import ImageTk
 
 from . import parser, plotter
 from .model import (
-    DARK_THEME,
     MODE_LABELS,
     MODE_VARIABLES,
     PALETTE,
     Curve,
     PlotSpec,
 )
-
-# UI 配色（Catppuccin Mocha 风格）
-BG = "#1e1e2e"
-PANEL = "#181825"
-FIELD = "#11111b"
-FG = "#cdd6f4"
-MUTED = "#9399b2"
-BORDER = "#45475a"
-ACCENT = "#89b4fa"
-ACCENT_HOVER = "#b4befe"
-DANGER = "#f38ba8"
-OK = "#a6e3a1"
+from .ui.glass import rounded_image
+from .ui.theme import (
+    FONT,
+    LIGHT,
+    MONO,
+    RADIUS_LG,
+    RADIUS_MD,
+)
+from .ui.vibrancy import apply_macos_chrome
+from .ui.widgets import (
+    GlassCard,
+    PillButton,
+    RoundedEntry,
+    SegmentedControl,
+    StatusPill,
+    ToggleSwitch,
+)
 
 MODES = list(MODE_LABELS.keys())
+MODE_SHORT = {
+    "cartesian": "直角坐标",
+    "parametric": "参数方程",
+    "polar": "极坐标",
+}
 
 
 def apply_matplotlib_fonts() -> None:
@@ -57,6 +68,9 @@ class MathPrinterApp:
         self._color_cursor = 0
         self._summary = ""
         self._log_prompt_signature: tuple | None = None
+        self._frost = None
+        self._tool_mode: str | None = None
+        self._chrome_done = False
 
         apply_matplotlib_fonts()
         self._configure_window()
@@ -68,15 +82,18 @@ class MathPrinterApp:
         self._refresh_curve_list()
         self._draw_placeholder()
 
+        # 窗口映射后再应用原生标题栏
+        self.root.after(80, self._apply_chrome)
+
     # ------------------------------------------------------------------ #
     # 初始化
     # ------------------------------------------------------------------ #
 
     def _configure_window(self) -> None:
         self.root.title("MathPrinter · 数学绘图")
-        self.root.geometry("1280x820")
-        self.root.minsize(1040, 680)
-        self.root.configure(bg=BG)
+        self.root.geometry("1280x860")
+        self.root.minsize(1080, 720)
+        self.root.configure(bg=LIGHT.bg)
 
     def _build_style(self) -> None:
         style = ttk.Style(self.root)
@@ -85,65 +102,19 @@ class MathPrinterApp:
         except tk.TclError:
             pass
 
-        style.configure(".", background=BG, foreground=FG, bordercolor=BORDER)
-        style.configure("TFrame", background=BG)
-        style.configure("Panel.TFrame", background=PANEL)
-        style.configure("TLabel", background=BG, foreground=FG)
-        style.configure("Muted.TLabel", background=BG, foreground=MUTED, font=("Helvetica", 10))
-        style.configure("Title.TLabel", background=BG, foreground=FG, font=("Helvetica", 13, "bold"))
-        style.configure("TButton", padding=(12, 6))
         style.configure(
-            "Accent.TButton",
-            background=ACCENT,
-            foreground="#11111b",
-            padding=(18, 7),
-            font=("Helvetica", 12, "bold"),
-            borderwidth=0,
+            "Light.Vertical.TScrollbar",
+            background=LIGHT.border,
+            troughcolor=LIGHT.surface_alt,
+            bordercolor=LIGHT.surface_alt,
+            arrowcolor=LIGHT.text_tertiary,
+            arrowsize=0,
+            width=8,
         )
         style.map(
-            "Accent.TButton",
-            background=[("active", ACCENT_HOVER), ("pressed", "#74c7ec")],
+            "Light.Vertical.TScrollbar",
+            background=[("active", "#B8B8C0")],
         )
-        style.configure(
-            "TEntry",
-            fieldbackground=FIELD,
-            foreground=FG,
-            insertcolor=FG,
-            bordercolor=BORDER,
-            lightcolor=BORDER,
-            darkcolor=BORDER,
-        )
-        style.map("TEntry", fieldbackground=[("disabled", PANEL)])
-        style.configure(
-            "TCombobox",
-            fieldbackground=FIELD,
-            background=FIELD,
-            foreground=FG,
-            arrowcolor=FG,
-            bordercolor=BORDER,
-        )
-        style.map(
-            "TCombobox",
-            fieldbackground=[("readonly", FIELD)],
-            foreground=[("readonly", FG)],
-            selectbackground=[("readonly", FIELD)],
-            selectforeground=[("readonly", FG)],
-        )
-        style.configure(
-            "TSpinbox",
-            fieldbackground=FIELD,
-            foreground=FG,
-            arrowcolor=FG,
-            bordercolor=BORDER,
-        )
-        style.configure("TCheckbutton", background=BG, foreground=FG)
-        style.map("TCheckbutton", background=[("active", BG)])
-        style.configure("Vertical.TScrollbar", background=BG, troughcolor=PANEL, arrowcolor=MUTED)
-
-        self.root.option_add("*TCombobox*Listbox.background", FIELD)
-        self.root.option_add("*TCombobox*Listbox.foreground", FG)
-        self.root.option_add("*TCombobox*Listbox.selectBackground", ACCENT)
-        self.root.option_add("*TCombobox*Listbox.selectForeground", "#11111b")
 
     def _create_variables(self) -> None:
         self.mode_var = tk.StringVar(value=MODE_LABELS["cartesian"])
@@ -159,146 +130,427 @@ class MathPrinterApp:
         self.y_max_var = tk.StringVar()
         self.log_y_var = tk.BooleanVar(value=False)
 
+    def _apply_chrome(self) -> None:
+        if self._chrome_done:
+            return
+        self._chrome_done = apply_macos_chrome(self.root, bg=LIGHT.bg)
+        if not self._chrome_done:
+            # 窗口可能还没完全映射，再试一次；失败则使用 Pillow 方案
+            self.root.after(260, self._retry_chrome)
+
+    def _retry_chrome(self) -> None:
+        if self._chrome_done:
+            return
+        self._chrome_done = apply_macos_chrome(self.root, bg=LIGHT.bg)
+
+    # ------------------------------------------------------------------ #
+    # 布局
+    # ------------------------------------------------------------------ #
+
     def _build_ui(self) -> None:
         self.root.columnconfigure(0, weight=1)
-        self.root.rowconfigure(1, weight=1)
+        self.root.rowconfigure(0, weight=1)
 
-        self._build_header()
+        from .ui.glass import frost_texture
 
-        body = ttk.Frame(self.root, padding=(14, 0, 14, 8))
-        body.grid(row=1, column=0, sticky="nsew")
+        self._frost = frost_texture()
+
+        # 外层不再套一层 GlassCard：macOS 上多层 Canvas 嵌套会拖慢
+        # Matplotlib 画布的窗口重绘。窗口底色本身已经是浅色。
+        main = tk.Frame(self.root, bg=LIGHT.bg)
+        main.grid(row=0, column=0, sticky="nsew", padx=18, pady=18)
+        main.configure(bg=LIGHT.bg)
+        main.columnconfigure(0, weight=1)
+        main.rowconfigure(1, weight=1)
+
+        self._build_header(main)
+        self._build_body(main)
+        self._build_status_bar(main)
+
+    def _build_header(self, parent: tk.Frame) -> None:
+        self.header_card = GlassCard(
+            parent,
+            backdrop=LIGHT.bg,
+            fill=LIGHT.card,
+            radius=RADIUS_LG,
+            padding=18,
+            shadow=False,
+            texture=self._frost,
+            border=LIGHT.separator,
+        )
+        self.header_card.grid(row=0, column=0, sticky="ew", padx=18, pady=(16, 8))
+
+        header = self.header_card.inner
+        header.configure(bg=LIGHT.card)
+        header.columnconfigure(0, weight=1)
+
+        # 标题行
+        title_row = tk.Frame(header, bg=LIGHT.card)
+        title_row.grid(row=0, column=0, sticky="ew")
+
+        tk.Label(
+            title_row,
+            text="MathPrinter",
+            bg=LIGHT.card,
+            fg=LIGHT.text,
+            font=(FONT, 22, "bold"),
+        ).pack(side="left")
+        tk.Label(
+            title_row,
+            text="数学绘图 · 本地计算",
+            bg=LIGHT.card,
+            fg=LIGHT.text_secondary,
+            font=(FONT, 11),
+        ).pack(side="left", padx=(10, 0), pady=(9, 0))
+
+        tk.Label(
+            title_row,
+            text="安全解析 · 无需联网",
+            bg=LIGHT.accent_soft,
+            fg=LIGHT.accent,
+            font=(FONT, 10),
+            padx=10,
+            pady=3,
+        ).pack(side="right", pady=(4, 0))
+
+        # 设置行 1：模式、范围、采样
+        settings1 = tk.Frame(header, bg=LIGHT.card)
+        settings1.grid(row=1, column=0, sticky="ew", pady=(14, 0))
+
+        self.mode_control = SegmentedControl(
+            settings1,
+            values=[MODE_LABELS[key] for key in MODES],
+            display_values=[MODE_SHORT[key] for key in MODES],
+            variable=self.mode_var,
+            command=self._on_mode_change,
+            backdrop=LIGHT.card,
+            width=330,
+            height=36,
+        )
+        self.mode_control.grid(row=0, column=0, sticky="w")
+
+        x_group = tk.Frame(settings1, bg=LIGHT.card)
+        x_group.grid(row=0, column=1, padx=(20, 0))
+        tk.Label(
+            x_group, text="x 范围", bg=LIGHT.card, fg=LIGHT.text_secondary, font=(FONT, 11)
+        ).pack(side="left", padx=(0, 8))
+        self.x_min_input = RoundedEntry(
+            x_group,
+            textvariable=self.x_min_var,
+            width=72,
+            height=34,
+            justify="center",
+            backdrop=LIGHT.card,
+        )
+        self.x_min_input.pack(side="left")
+        tk.Label(x_group, text="~", bg=LIGHT.card, fg=LIGHT.text_tertiary, font=(FONT, 12)).pack(
+            side="left", padx=6
+        )
+        self.x_max_input = RoundedEntry(
+            x_group,
+            textvariable=self.x_max_var,
+            width=72,
+            height=34,
+            justify="center",
+            backdrop=LIGHT.card,
+        )
+        self.x_max_input.pack(side="left")
+
+        self.trange_frame = tk.Frame(settings1, bg=LIGHT.card)
+        self.trange_frame.grid(row=0, column=2, padx=(18, 0))
+        self.trange_label = tk.Label(
+            self.trange_frame,
+            text="t 范围",
+            bg=LIGHT.card,
+            fg=LIGHT.text_secondary,
+            font=(FONT, 11),
+        )
+        self.trange_label.pack(side="left", padx=(0, 8))
+        self.t_min_input = RoundedEntry(
+            self.trange_frame,
+            textvariable=self.t_min_var,
+            width=72,
+            height=34,
+            justify="center",
+            backdrop=LIGHT.card,
+        )
+        self.t_min_input.pack(side="left")
+        tk.Label(
+            self.trange_frame, text="~", bg=LIGHT.card, fg=LIGHT.text_tertiary, font=(FONT, 12)
+        ).pack(side="left", padx=6)
+        self.t_max_input = RoundedEntry(
+            self.trange_frame,
+            textvariable=self.t_max_var,
+            width=72,
+            height=34,
+            justify="center",
+            backdrop=LIGHT.card,
+        )
+        self.t_max_input.pack(side="left")
+
+        samples_group = tk.Frame(settings1, bg=LIGHT.card)
+        samples_group.grid(row=0, column=3, padx=(18, 0))
+        tk.Label(
+            samples_group,
+            text="采样",
+            bg=LIGHT.card,
+            fg=LIGHT.text_secondary,
+            font=(FONT, 11),
+        ).pack(side="left", padx=(0, 8))
+        self.samples_input = RoundedEntry(
+            samples_group,
+            textvariable=self.samples_var,
+            width=66,
+            height=34,
+            justify="center",
+            backdrop=LIGHT.card,
+        )
+        self.samples_input.pack(side="left")
+        stepper = tk.Frame(samples_group, bg=LIGHT.card)
+        stepper.pack(side="left", padx=(4, 0))
+        PillButton(
+            stepper,
+            text="+",
+            variant="ghost",
+            width=24,
+            height=16,
+            font=(FONT, 10, "bold"),
+            backdrop=LIGHT.card,
+            command=lambda: self._bump_samples(100),
+        ).pack()
+        PillButton(
+            stepper,
+            text="−",
+            variant="ghost",
+            width=24,
+            height=16,
+            font=(FONT, 10, "bold"),
+            backdrop=LIGHT.card,
+            command=lambda: self._bump_samples(-100),
+        ).pack(pady=(2, 0))
+
+        # 设置行 2：纵轴
+        settings2 = tk.Frame(header, bg=LIGHT.card)
+        settings2.grid(row=2, column=0, sticky="ew", pady=(10, 0))
+
+        self.auto_y_switch = ToggleSwitch(
+            settings2,
+            variable=self.auto_y_var,
+            command=self._toggle_y_range,
+            backdrop=LIGHT.card,
+        )
+        self.auto_y_switch.pack(side="left")
+        tk.Label(
+            settings2,
+            text="自动纵轴",
+            bg=LIGHT.card,
+            fg=LIGHT.text_secondary,
+            font=(FONT, 11),
+        ).pack(side="left", padx=(8, 12))
+
+        self.y_min_input = RoundedEntry(
+            settings2,
+            textvariable=self.y_min_var,
+            width=72,
+            height=34,
+            justify="center",
+            backdrop=LIGHT.card,
+        )
+        self.y_min_input.pack(side="left")
+        tk.Label(
+            settings2, text="~", bg=LIGHT.card, fg=LIGHT.text_tertiary, font=(FONT, 12)
+        ).pack(side="left", padx=6)
+        self.y_max_input = RoundedEntry(
+            settings2,
+            textvariable=self.y_max_var,
+            width=72,
+            height=34,
+            justify="center",
+            backdrop=LIGHT.card,
+        )
+        self.y_max_input.pack(side="left")
+
+        self.log_y_switch = ToggleSwitch(
+            settings2,
+            variable=self.log_y_var,
+            command=self._toggle_log_y,
+            backdrop=LIGHT.card,
+        )
+        self.log_y_switch.pack(side="left", padx=(24, 8))
+        tk.Label(
+            settings2,
+            text="对数纵轴",
+            bg=LIGHT.card,
+            fg=LIGHT.text_secondary,
+            font=(FONT, 11),
+        ).pack(side="left")
+
+        tk.Label(
+            settings2,
+            text="数量级跨度过大时会自动询问",
+            bg=LIGHT.card,
+            fg=LIGHT.text_tertiary,
+            font=(FONT, 10),
+        ).pack(side="left", padx=(16, 0))
+
+        # 表达式行
+        input_row = tk.Frame(header, bg=LIGHT.card)
+        input_row.grid(row=3, column=0, sticky="ew", pady=(14, 0))
+        input_row.columnconfigure(1, weight=3)
+        input_row.columnconfigure(3, weight=2)
+
+        self.expr1_label = tk.Label(
+            input_row, text="y =", bg=LIGHT.card, fg=LIGHT.text, font=(FONT, 16, "bold")
+        )
+        self.expr1_label.grid(row=0, column=0, padx=(0, 10))
+
+        self.expr1_input = RoundedEntry(
+            input_row,
+            textvariable=self.expr1_var,
+            height=44,
+            font=(MONO, 14),
+            backdrop=LIGHT.card,
+            fill=LIGHT.card,
+            radius=RADIUS_MD,
+            padding=12,
+        )
+        self.expr1_input.grid(row=0, column=1, sticky="ew")
+        self.expr1_entry = self.expr1_input.entry
+
+        self.expr2_label = tk.Label(
+            input_row, text="y(t) =", bg=LIGHT.card, fg=LIGHT.text, font=(FONT, 16, "bold")
+        )
+        self.expr2_label.grid(row=0, column=2, padx=(14, 10))
+
+        self.expr2_input = RoundedEntry(
+            input_row,
+            textvariable=self.expr2_var,
+            height=44,
+            font=(MONO, 14),
+            backdrop=LIGHT.card,
+            fill=LIGHT.card,
+            radius=RADIUS_MD,
+            padding=12,
+        )
+        self.expr2_input.grid(row=0, column=3, sticky="ew")
+        self.expr2_entry = self.expr2_input.entry
+
+        self.draw_button = PillButton(
+            input_row,
+            text="绘制 ↵",
+            variant="primary",
+            command=self.on_draw,
+            width=132,
+            height=44,
+            font=(FONT, 13, "bold"),
+            backdrop=LIGHT.card,
+        )
+        self.draw_button.grid(row=0, column=4, padx=(14, 0))
+
+        # 提示行
+        hint_row = tk.Frame(header, bg=LIGHT.card)
+        hint_row.grid(row=4, column=0, sticky="ew", pady=(10, 0))
+        tk.Label(
+            hint_row,
+            text="支持：sin(x)/x    2x^2-3    \\frac{\\sin x}{x}    √x    x²    e^(-x^2)    |x|",
+            bg=LIGHT.card,
+            fg=LIGHT.text_tertiary,
+            font=(FONT, 10),
+        ).pack(side="left")
+        tk.Label(
+            hint_row,
+            text="回车绘制 · 工具栏可缩放 / 保存 PNG",
+            bg=LIGHT.card,
+            fg=LIGHT.text_tertiary,
+            font=(FONT, 10),
+        ).pack(side="right")
+
+    def _build_body(self, parent: tk.Frame) -> None:
+        body = tk.Frame(parent, bg=LIGHT.bg)
+        body.grid(row=1, column=0, sticky="nsew", padx=18, pady=(0, 8))
         body.columnconfigure(0, weight=0)
         body.columnconfigure(1, weight=1)
         body.rowconfigure(0, weight=1)
 
-        self._build_side_panel(body)
-        self._build_canvas(body)
-        self._build_status_bar()
-
-    def _build_header(self) -> None:
-        header = ttk.Frame(self.root, padding=(14, 12, 14, 6))
-        header.grid(row=0, column=0, sticky="ew")
-        header.columnconfigure(3, weight=1)
-
-        settings = ttk.Frame(header)
-        settings.grid(row=0, column=0, columnspan=4, sticky="ew")
-        for column in range(14):
-            settings.columnconfigure(column, weight=0)
-
-        ttk.Label(settings, text="模式").grid(row=0, column=0, padx=(0, 6))
-        self.mode_combo = ttk.Combobox(
-            settings,
-            textvariable=self.mode_var,
-            values=[MODE_LABELS[key] for key in MODES],
-            state="readonly",
-            width=20,
+        self.sidebar_card = GlassCard(
+            body,
+            backdrop=LIGHT.bg,
+            fill=LIGHT.surface_alt,
+            radius=RADIUS_LG,
+            padding=14,
+            shadow=True,
+            texture=self._frost,
+            border=LIGHT.separator,
+            width=340,
         )
-        self.mode_combo.grid(row=0, column=1, padx=(0, 18))
+        self.sidebar_card.grid(row=0, column=0, sticky="ns", padx=(0, 14))
+        self._build_sidebar(self.sidebar_card.inner)
 
-        ttk.Label(settings, text="x 范围").grid(row=0, column=2, padx=(0, 6))
-        ttk.Entry(settings, textvariable=self.x_min_var, width=7).grid(row=0, column=3)
-        ttk.Label(settings, text="~", foreground=MUTED).grid(row=0, column=4, padx=4)
-        ttk.Entry(settings, textvariable=self.x_max_var, width=7).grid(row=0, column=5, padx=(0, 18))
+        # 图表卡片用「背景 GlassCard + 同级内容 Frame」而不是把 Matplotlib
+        # 画布嵌进 Canvas window item：后者在 macOS 上拖动窗口会明显变慢。
+        plot_host = tk.Frame(body, bg=LIGHT.bg)
+        plot_host.grid(row=0, column=1, sticky="nsew")
 
-        self.trange_frame = ttk.Frame(settings)
-        self.trange_frame.grid(row=0, column=6, padx=(0, 18))
-        self.trange_label = ttk.Label(self.trange_frame, text="t 范围")
-        self.trange_label.grid(row=0, column=0, padx=(0, 6))
-        ttk.Entry(self.trange_frame, textvariable=self.t_min_var, width=7).grid(row=0, column=1)
-        ttk.Label(self.trange_frame, text="~", foreground=MUTED).grid(row=0, column=2, padx=4)
-        ttk.Entry(self.trange_frame, textvariable=self.t_max_var, width=7).grid(row=0, column=3)
-
-        ttk.Label(settings, text="采样").grid(row=0, column=7, padx=(0, 6))
-        ttk.Spinbox(
-            settings,
-            from_=100,
-            to=20000,
-            increment=100,
-            textvariable=self.samples_var,
-            width=7,
-        ).grid(row=0, column=8, padx=(0, 18))
-
-        self.auto_y_check = ttk.Checkbutton(
-            settings,
-            text="自动纵轴",
-            variable=self.auto_y_var,
-            command=self._toggle_y_range,
+        self.plot_card_bg = GlassCard(
+            plot_host,
+            backdrop=LIGHT.bg,
+            fill=LIGHT.card,
+            radius=RADIUS_LG,
+            padding=12,
+            shadow=True,
+            border=LIGHT.separator,
         )
-        self.auto_y_check.grid(row=0, column=9, padx=(0, 6))
-        self.y_min_entry = ttk.Entry(settings, textvariable=self.y_min_var, width=7, state="disabled")
-        self.y_min_entry.grid(row=0, column=10)
-        ttk.Label(settings, text="~", foreground=MUTED).grid(row=0, column=11, padx=4)
-        self.y_max_entry = ttk.Entry(settings, textvariable=self.y_max_var, width=7, state="disabled")
-        self.y_max_entry.grid(row=0, column=12)
+        self.plot_card_bg.place(x=0, y=0, relwidth=1, relheight=1)
 
-        self.log_y_check = ttk.Checkbutton(
-            settings,
-            text="对数纵轴",
-            variable=self.log_y_var,
-            command=self._toggle_log_y,
-        )
-        self.log_y_check.grid(row=0, column=13, padx=(14, 0))
+        self.plot_card = tk.Frame(plot_host, bg=LIGHT.card)
+        self.plot_card.place(x=26, y=26, relwidth=1, relheight=1, width=-52, height=-52)
+        self._build_plot(self.plot_card)
 
-        inputbar = ttk.Frame(header)
-        inputbar.grid(row=1, column=0, columnspan=4, sticky="ew", pady=(10, 0))
-        inputbar.columnconfigure(1, weight=3)
-        inputbar.columnconfigure(3, weight=2)
+    def _build_sidebar(self, parent: tk.Frame) -> None:
+        parent.configure(bg=LIGHT.surface_alt)
+        parent.columnconfigure(0, weight=1)
+        parent.rowconfigure(1, weight=1)
 
-        self.expr1_label = ttk.Label(inputbar, text="y =", style="Title.TLabel")
-        self.expr1_label.grid(row=0, column=0, padx=(0, 8))
-        self.expr1_entry = ttk.Entry(
-            inputbar, textvariable=self.expr1_var, font=("Menlo", 13), style="TEntry"
-        )
-        self.expr1_entry.grid(row=0, column=1, sticky="ew")
-
-        self.expr2_label = ttk.Label(inputbar, text="y(t) =", style="Title.TLabel")
-        self.expr2_label.grid(row=0, column=2, padx=(14, 8))
-        self.expr2_entry = ttk.Entry(
-            inputbar, textvariable=self.expr2_var, font=("Menlo", 13), style="TEntry"
-        )
-        self.expr2_entry.grid(row=0, column=3, sticky="ew")
-
-        self.draw_button = ttk.Button(
-            inputbar, text="绘制 ↵", style="Accent.TButton", command=self.on_draw
-        )
-        self.draw_button.grid(row=0, column=4, padx=(14, 0))
-
-        hint = ttk.Frame(header)
-        hint.grid(row=2, column=0, columnspan=4, sticky="ew", pady=(8, 0))
-        ttk.Label(
-            hint,
-            text="支持：sin(x)/x    2x^2-3    \\frac{\\sin x}{x}    √x    x²    e^(-x^2)    |x|",
-            style="Muted.TLabel",
-        ).pack(side="left")
-        ttk.Label(
-            hint,
-            text="回车绘制 · 工具栏可缩放 / 保存 PNG",
-            style="Muted.TLabel",
-        ).pack(side="right")
-
-    def _build_side_panel(self, body: ttk.Frame) -> None:
-        panel = tk.Frame(body, bg=PANEL, width=300)
-        panel.grid(row=0, column=0, sticky="nsw", padx=(0, 12))
-        panel.grid_propagate(False)
-        panel.columnconfigure(0, weight=1)
-        panel.rowconfigure(1, weight=1)
-
-        header = tk.Frame(panel, bg=PANEL)
-        header.grid(row=0, column=0, sticky="ew", padx=12, pady=(12, 6))
+        header = tk.Frame(parent, bg=LIGHT.surface_alt)
+        header.grid(row=0, column=0, sticky="ew", pady=(0, 8))
         tk.Label(
-            header, text="曲线列表", bg=PANEL, fg=FG, font=("Helvetica", 13, "bold")
+            header,
+            text="曲线列表",
+            bg=LIGHT.surface_alt,
+            fg=LIGHT.text,
+            font=(FONT, 14, "bold"),
         ).pack(side="left")
-        self.count_label = tk.Label(header, text="0 条", bg=PANEL, fg=MUTED, font=("Helvetica", 10))
+        self.count_label = tk.Label(
+            header,
+            text="0 条",
+            bg=LIGHT.surface_alt,
+            fg=LIGHT.text_tertiary,
+            font=(FONT, 10),
+        )
         self.count_label.pack(side="right")
 
-        self.list_canvas = tk.Canvas(panel, bg=PANEL, highlightthickness=0, width=290)
-        self.list_canvas.grid(row=1, column=0, sticky="nsew", padx=(6, 0))
-        scrollbar = ttk.Scrollbar(panel, orient="vertical", command=self.list_canvas.yview)
-        scrollbar.grid(row=1, column=1, sticky="ns")
+        list_wrap = tk.Frame(parent, bg=LIGHT.surface_alt)
+        list_wrap.grid(row=1, column=0, sticky="nsew")
+        list_wrap.columnconfigure(0, weight=1)
+        list_wrap.rowconfigure(0, weight=1)
 
-        self.list_inner = tk.Frame(self.list_canvas, bg=PANEL)
-        self._list_window = self.list_canvas.create_window((0, 0), window=self.list_inner, anchor="nw")
+        self.list_canvas = tk.Canvas(
+            list_wrap, bg=LIGHT.surface_alt, highlightthickness=0, bd=0
+        )
+        self.list_canvas.grid(row=0, column=0, sticky="nsew")
+        scrollbar = ttk.Scrollbar(
+            list_wrap,
+            orient="vertical",
+            command=self.list_canvas.yview,
+            style="Light.Vertical.TScrollbar",
+        )
+        scrollbar.grid(row=0, column=1, sticky="ns", padx=(2, 0))
         self.list_canvas.configure(yscrollcommand=scrollbar.set)
+
+        self.list_inner = tk.Frame(self.list_canvas, bg=LIGHT.surface_alt)
+        self._list_window = self.list_canvas.create_window(
+            (0, 0), window=self.list_inner, anchor="nw"
+        )
 
         self.list_inner.bind(
             "<Configure>",
@@ -311,44 +563,122 @@ class MathPrinterApp:
         self.list_canvas.bind("<Enter>", lambda _event: self._bind_mousewheel(True))
         self.list_canvas.bind("<Leave>", lambda _event: self._bind_mousewheel(False))
 
-        footer = tk.Frame(panel, bg=PANEL)
-        footer.grid(row=2, column=0, columnspan=2, sticky="ew", padx=12, pady=10)
-        ttk.Button(footer, text="清空全部", command=self.on_clear).pack(fill="x")
+        footer = tk.Frame(parent, bg=LIGHT.surface_alt)
+        footer.grid(row=2, column=0, sticky="ew", pady=(10, 0))
+        self.clear_button = PillButton(
+            footer,
+            text="清空全部",
+            variant="secondary",
+            command=self.on_clear,
+            width=250,
+            height=36,
+            font=(FONT, 11),
+            backdrop=LIGHT.surface_alt,
+        )
+        self.clear_button.pack(fill="x")
 
-    def _build_canvas(self, body: ttk.Frame) -> None:
-        container = ttk.Frame(body)
-        container.grid(row=0, column=1, sticky="nsew")
-        container.columnconfigure(0, weight=1)
-        container.rowconfigure(0, weight=1)
+    def _build_plot(self, parent: tk.Frame) -> None:
+        parent.configure(bg=LIGHT.card)
+        parent.columnconfigure(0, weight=1)
+        parent.rowconfigure(0, weight=1)
 
-        self.figure = Figure(figsize=(7.4, 5.6), dpi=100, facecolor=BG)
-        self.canvas = FigureCanvasTkAgg(self.figure, master=container)
+        self.figure = Figure(figsize=(7.4, 5.6), dpi=100, facecolor=LIGHT.card)
+        self.canvas = FigureCanvasTkAgg(self.figure, master=parent)
         self.canvas.get_tk_widget().grid(row=0, column=0, sticky="nsew")
 
-        toolbar_frame = ttk.Frame(container)
-        toolbar_frame.grid(row=1, column=0, sticky="ew")
+        toolbar_frame = tk.Frame(parent, bg=LIGHT.card)
+        toolbar_frame.grid(row=1, column=0, sticky="ew", pady=(10, 0))
+        toolbar_frame.columnconfigure(0, weight=1)
+
+        # 创建默认工具栏对象以复用它的 zoom/pan/home/save 方法，但不显示它
         self.toolbar = NavigationToolbar2Tk(self.canvas, toolbar_frame, pack_toolbar=False)
         self.toolbar.update()
-        self.toolbar.pack(side="left", fill="x", expand=True)
+        self.toolbar.pack_forget()
 
-    def _build_status_bar(self) -> None:
-        bar = ttk.Frame(self.root, padding=(14, 6, 14, 10))
-        bar.grid(row=2, column=0, sticky="ew")
+        tk.Label(
+            toolbar_frame,
+            text="拖拽平移 · 滚轮缩放 · 保存为 PNG",
+            bg=LIGHT.card,
+            fg=LIGHT.text_tertiary,
+            font=(FONT, 10),
+        ).grid(row=0, column=0, sticky="w")
+
+        buttons = tk.Frame(toolbar_frame, bg=LIGHT.card)
+        buttons.grid(row=0, column=1, sticky="e")
+
+        self.zoom_button = PillButton(
+            buttons,
+            text="缩放",
+            variant="secondary",
+            command=self._tool_zoom,
+            width=64,
+            height=30,
+            font=(FONT, 11),
+            backdrop=LIGHT.card,
+        )
+        self.zoom_button.pack(side="left", padx=(0, 6))
+
+        self.pan_button = PillButton(
+            buttons,
+            text="平移",
+            variant="secondary",
+            command=self._tool_pan,
+            width=64,
+            height=30,
+            font=(FONT, 11),
+            backdrop=LIGHT.card,
+        )
+        self.pan_button.pack(side="left", padx=(0, 6))
+
+        self.home_button = PillButton(
+            buttons,
+            text="复位",
+            variant="secondary",
+            command=self._tool_home,
+            width=64,
+            height=30,
+            font=(FONT, 11),
+            backdrop=LIGHT.card,
+        )
+        self.home_button.pack(side="left", padx=(0, 6))
+
+        self.save_button = PillButton(
+            buttons,
+            text="保存",
+            variant="secondary",
+            command=self._tool_save,
+            width=64,
+            height=30,
+            font=(FONT, 11),
+            backdrop=LIGHT.card,
+        )
+        self.save_button.pack(side="left")
+
+    def _build_status_bar(self, parent: tk.Frame) -> None:
+        bar = tk.Frame(parent, bg=LIGHT.bg)
+        bar.grid(row=2, column=0, sticky="ew", padx=24, pady=(4, 14))
+
+        self.status_pill = StatusPill(bar, backdrop=LIGHT.bg)
+        self.status_pill.pack(side="left")
+        self.status_label = self.status_pill.label
 
         self.summary_label = tk.Label(
-            bar, text="", bg=BG, fg=MUTED, anchor="e", font=("Menlo", 10)
+            bar,
+            text="",
+            bg=LIGHT.bg,
+            fg=LIGHT.text_tertiary,
+            anchor="e",
+            font=(MONO, 10),
         )
         self.summary_label.pack(side="right")
 
-        self.status_label = tk.Label(
-            bar, text="准备就绪", bg=BG, fg=MUTED, anchor="w", font=("Helvetica", 11)
-        )
-        self.status_label.pack(side="left")
+    # ------------------------------------------------------------------ #
+    # 事件与模式
+    # ------------------------------------------------------------------ #
 
     def _bind_events(self) -> None:
         self.root.bind("<Return>", lambda _event: self.on_draw())
         self.root.bind("<F5>", lambda _event: self.on_draw())
-        self.mode_combo.bind("<<ComboboxSelected>>", lambda _event: self._on_mode_change())
 
     def _bind_mousewheel(self, active: bool) -> None:
         if active:
@@ -358,10 +688,6 @@ class MathPrinterApp:
 
     def _on_mousewheel(self, event) -> None:
         self.list_canvas.yview_scroll(int(-event.delta), "units")
-
-    # ------------------------------------------------------------------ #
-    # 模式与控件状态
-    # ------------------------------------------------------------------ #
 
     def mode_key(self) -> str:
         current = self.mode_var.get()
@@ -375,22 +701,22 @@ class MathPrinterApp:
         if mode == "parametric":
             self.expr1_label.configure(text="x(t) =")
             self.expr2_label.grid()
-            self.expr2_entry.grid()
-            self.expr1_entry.grid_configure(columnspan=1)
+            self.expr2_input.grid()
+            self.expr1_input.grid_configure(columnspan=1)
             self.trange_label.configure(text="t 范围")
             self.trange_frame.grid()
         elif mode == "polar":
             self.expr1_label.configure(text="r(θ) =")
             self.expr2_label.grid_remove()
-            self.expr2_entry.grid_remove()
-            self.expr1_entry.grid_configure(columnspan=3)
+            self.expr2_input.grid_remove()
+            self.expr1_input.grid_configure(columnspan=3)
             self.trange_label.configure(text="θ 范围")
             self.trange_frame.grid()
         else:
             self.expr1_label.configure(text="y =")
             self.expr2_label.grid_remove()
-            self.expr2_entry.grid_remove()
-            self.expr1_entry.grid_configure(columnspan=3)
+            self.expr2_input.grid_remove()
+            self.expr1_input.grid_configure(columnspan=3)
             self.trange_frame.grid_remove()
 
         if mode == "cartesian":
@@ -402,13 +728,21 @@ class MathPrinterApp:
         self.expr1_entry.focus_set()
 
     def _toggle_y_range(self) -> None:
-        state = "disabled" if self.auto_y_var.get() else "normal"
-        self.y_min_entry.configure(state=state)
-        self.y_max_entry.configure(state=state)
+        enabled = not self.auto_y_var.get()
+        self.y_min_input.set_enabled(enabled)
+        self.y_max_input.set_enabled(enabled)
         self._render()
 
     def _toggle_log_y(self) -> None:
         self._render()
+
+    def _bump_samples(self, delta: int) -> None:
+        try:
+            value = int(float(self.samples_var.get()))
+        except (TypeError, ValueError):
+            value = 2000
+        value = max(100, min(20000, value + delta))
+        self.samples_var.set(str(value))
 
     # ------------------------------------------------------------------ #
     # 曲线列表
@@ -423,92 +757,120 @@ class MathPrinterApp:
             tk.Label(
                 self.list_inner,
                 text="还没有曲线\n\n输入表达式后点击「绘制」\n或直接按回车",
-                bg=PANEL,
-                fg=MUTED,
+                bg=LIGHT.surface_alt,
+                fg=LIGHT.text_tertiary,
                 justify="left",
                 anchor="w",
-                font=("Helvetica", 11),
-            ).pack(fill="x", padx=12, pady=16)
+                font=(FONT, 11),
+            ).pack(fill="x", padx=8, pady=18)
             return
 
-        for index, curve in enumerate(self.curves):
-            self._build_curve_row(index, curve)
+        for curve in self.curves:
+            self._build_curve_row(curve)
 
-    def _build_curve_row(self, index: int, curve: Curve) -> None:
-        row = tk.Frame(self.list_inner, bg=PANEL)
-        row.pack(fill="x", padx=8, pady=2)
+    def _build_curve_row(self, curve: Curve) -> None:
+        row = tk.Canvas(
+            self.list_inner,
+            bg=LIGHT.surface_alt,
+            highlightthickness=0,
+            bd=0,
+            height=58,
+        )
+        row.pack(fill="x", pady=3)
+
+        content = tk.Frame(row, bg=LIGHT.card)
+        window = row.create_window(8, 5, window=content, anchor="nw")
+
+        def draw_row(event=None) -> None:
+            width = max(1, row.winfo_width())
+            height = max(1, row.winfo_height())
+            image = rounded_image(
+                (width, height),
+                RADIUS_MD,
+                LIGHT.card,
+                LIGHT.surface_alt,
+                border=LIGHT.separator,
+            )
+            row._image = ImageTk.PhotoImage(image, master=row)
+            row.delete("bg")
+            row.create_image(0, 0, image=row._image, anchor="nw", tags="bg")
+            row.tag_lower("bg")
+            row.coords(window, 8, 5)
+            row.itemconfigure(window, width=max(1, width - 16), height=max(1, height - 10))
+
+        row.bind("<Configure>", draw_row)
 
         visible_var = tk.BooleanVar(value=curve.visible)
         tk.Checkbutton(
-            row,
+            content,
             variable=visible_var,
             command=lambda c=curve, v=visible_var: self._toggle_visible(c, v),
-            bg=PANEL,
-            activebackground=PANEL,
-            selectcolor=FIELD,
+            bg=LIGHT.card,
+            activebackground=LIGHT.card,
+            selectcolor=LIGHT.card,
             highlightthickness=0,
             bd=0,
         ).pack(side="left")
 
-        swatch = tk.Frame(row, bg=curve.color, width=12, height=12)
-        swatch.pack(side="left", padx=(0, 6))
-        swatch.pack_propagate(False)
+        dot = tk.Canvas(content, width=10, height=10, bg=LIGHT.card, highlightthickness=0, bd=0)
+        dot.create_oval(1, 1, 9, 9, fill=curve.color, outline="")
+        dot.pack(side="left", padx=(2, 8))
 
-        text = curve.label if len(curve.label) <= 22 else curve.label[:21] + "…"
+        label_wrap = tk.Frame(content, bg=LIGHT.card, width=1)
+        label_wrap.pack(side="left", fill="x", expand=True)
+        label_font = tkfont.Font(family=MONO, size=10)
         label = tk.Label(
-            row,
-            text=text,
-            bg=PANEL,
-            fg=FG if curve.visible else MUTED,
+            label_wrap,
+            text=curve.label,
+            bg=LIGHT.card,
+            fg=LIGHT.text if curve.visible else LIGHT.text_tertiary,
             anchor="w",
-            font=("Menlo", 10),
+            font=label_font,
+            cursor="hand2",
         )
-        label.pack(side="left", fill="x", expand=True)
+        label.pack(fill="x")
         label.bind("<Button-1>", lambda _event, c=curve: self._edit_curve(c))
+        label_wrap.bind("<Button-1>", lambda _event, c=curve: self._edit_curve(c))
+
+        def fit_label(_event=None) -> None:
+            available = max(20, label_wrap.winfo_width())
+            text = curve.label
+            if label_font.measure(text) > available:
+                while text and label_font.measure(text + "…") > available:
+                    text = text[:-1]
+                text += "…"
+            if label.cget("text") != text:
+                label.configure(text=text)
+
+        label_wrap.bind("<Configure>", fit_label)
 
         if curve.mode == "cartesian":
             derivative_var = tk.BooleanVar(value=curve.show_derivative)
             tk.Checkbutton(
-                row,
+                content,
                 text="f′",
                 variable=derivative_var,
                 command=lambda c=curve, v=derivative_var: self._toggle_derivative(c, v),
-                bg=PANEL,
-                activebackground=PANEL,
-                selectcolor=FIELD,
-                fg=MUTED,
-                activeforeground=FG,
+                bg=LIGHT.card,
+                activebackground=LIGHT.card,
+                selectcolor=LIGHT.card,
+                fg=LIGHT.text_secondary,
+                activeforeground=LIGHT.text,
                 highlightthickness=0,
                 bd=0,
-                font=("Helvetica", 9),
-            ).pack(side="left")
+                font=(FONT, 9),
+            ).pack(side="left", padx=(0, 2))
 
-        tk.Button(
-            row,
-            text="✎",
-            command=lambda c=curve: self._edit_curve(c),
-            bg=PANEL,
-            fg=MUTED,
-            activebackground=BORDER,
-            activeforeground=FG,
-            bd=0,
-            highlightthickness=0,
-            cursor="hand2",
-            font=("Helvetica", 11),
-        ).pack(side="left", padx=(6, 0))
-
-        tk.Button(
-            row,
-            text="✕",
+        PillButton(
+            content,
+            text="×",
+            variant="ghost",
+            width=28,
+            height=28,
+            font=(FONT, 12),
+            backdrop=LIGHT.card,
+            text_color=LIGHT.danger_fill,
             command=lambda c=curve: self._delete_curve(c),
-            bg=PANEL,
-            fg=DANGER,
-            activebackground=BORDER,
-            activeforeground=FG,
-            bd=0,
-            highlightthickness=0,
-            cursor="hand2",
-            font=("Helvetica", 11),
         ).pack(side="left")
 
     def _toggle_visible(self, curve: Curve, var: tk.BooleanVar) -> None:
@@ -546,14 +908,14 @@ class MathPrinterApp:
         self.curves.clear()
         self._refresh_curve_list()
         self._draw_placeholder()
-        self._set_status("已清空曲线列表", error=False)
+        self._set_status("已清空曲线列表", kind="neutral")
 
     # ------------------------------------------------------------------ #
     # 绘制
     # ------------------------------------------------------------------ #
 
     def on_draw(self) -> None:
-        self._set_status("正在解析表达式…", error=False)
+        self._set_status("正在解析表达式…", kind="neutral")
         self.root.update_idletasks()
         if not self._add_current_curve():
             return
@@ -758,7 +1120,7 @@ class MathPrinterApp:
             self._set_status("部分曲线绘制失败：" + "; ".join(errors)[:120], error=True)
         else:
             suffix = "（对数纵轴）" if spec.log_y else ""
-            self._set_status(f"✓ 已绘制 {len(prepared)} 条曲线{suffix}", error=False)
+            self._set_status(f"✓ 已绘制 {len(prepared)} 条曲线{suffix}", kind="success")
 
     def _render_signature(self, prepared: list[plotter.PlotCurve], spec: PlotSpec) -> tuple:
         return (
@@ -774,9 +1136,9 @@ class MathPrinterApp:
 
     def _draw_placeholder(self) -> None:
         self.figure.clear()
-        self.figure.patch.set_facecolor(BG)
+        self.figure.patch.set_facecolor(LIGHT.card)
         ax = self.figure.add_subplot(111)
-        ax.set_facecolor(PANEL)
+        ax.set_facecolor(LIGHT.card)
         ax.set_xticks([])
         ax.set_yticks([])
         for spine in ax.spines.values():
@@ -784,30 +1146,62 @@ class MathPrinterApp:
 
         ax.text(
             0.5,
-            0.54,
+            0.56,
             "输入表达式，点击「绘制」",
             transform=ax.transAxes,
             ha="center",
             va="center",
-            color=FG,
+            color=LIGHT.text,
             fontsize=18,
             fontweight=600,
         )
         ax.text(
             0.5,
-            0.44,
+            0.46,
             "例如  sin(x)/x      2x^2 - 3      \\frac{\\sin x}{x}",
             transform=ax.transAxes,
             ha="center",
             va="center",
-            color=MUTED,
+            color=LIGHT.text_tertiary,
             fontsize=12,
         )
         self.canvas.draw_idle()
-        self._set_status("准备就绪", error=False)
+        self._set_status("准备就绪", kind="neutral")
 
-    def _set_status(self, message: str, error: bool = False) -> None:
-        self.status_label.configure(text=message, fg=DANGER if error else OK)
+    # ------------------------------------------------------------------ #
+    # 工具栏
+    # ------------------------------------------------------------------ #
+
+    def _tool_zoom(self) -> None:
+        self.toolbar.zoom()
+        self._tool_mode = "zoom" if "zoom" in getattr(self.toolbar, "mode", "") else None
+        self._sync_tool_buttons()
+
+    def _tool_pan(self) -> None:
+        self.toolbar.pan()
+        self._tool_mode = "pan" if "pan" in getattr(self.toolbar, "mode", "") else None
+        self._sync_tool_buttons()
+
+    def _tool_home(self) -> None:
+        self.toolbar.home()
+        self._tool_mode = None
+        self._sync_tool_buttons()
+
+    def _tool_save(self) -> None:
+        self.toolbar.save_figure()
+
+    def _sync_tool_buttons(self) -> None:
+        for mode, button in (("zoom", self.zoom_button), ("pan", self.pan_button)):
+            button.set_variant("primary" if self._tool_mode == mode else "secondary")
+
+    # ------------------------------------------------------------------ #
+    # 状态
+    # ------------------------------------------------------------------ #
+
+    def _set_status(self, message: str, error: bool = False, kind: str | None = None) -> None:
+        if kind is None:
+            kind = "error" if error else "success"
+        self.status_pill.set(message, kind)
 
 
 def main() -> None:

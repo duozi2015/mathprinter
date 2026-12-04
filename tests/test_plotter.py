@@ -1,11 +1,12 @@
 """plotter 的单元测试（先于实现编写）。"""
 
+import matplotlib
 import numpy as np
 import pytest
 from matplotlib.figure import Figure
 
 from mathprinter import plotter
-from mathprinter.model import PlotSpec
+from mathprinter.model import LIGHT_THEME, PlotSpec
 
 
 def make_curve(**kwargs):
@@ -134,6 +135,27 @@ def test_empty_samples_do_not_crash():
     fig = Figure()
     ax = plotter.render_figure(fig, [], make_spec())
     assert len(ax.lines) == 0
+
+
+def test_render_figure_uses_light_theme_by_default():
+    fig = Figure()
+    ax = plotter.render_figure(fig, [], make_spec())
+
+    assert fig.get_facecolor() == matplotlib.colors.to_rgba(LIGHT_THEME.fig_bg)
+    assert ax.get_facecolor() == matplotlib.colors.to_rgba(LIGHT_THEME.axes_bg)
+    assert ax.xaxis.label.get_color() == LIGHT_THEME.muted
+
+
+def test_title_is_not_clipped_by_figure_top():
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+    fig = Figure(figsize=(8.2, 5.6), dpi=100)
+    FigureCanvasAgg(fig)
+    ax = plotter.render_figure(fig, [], make_spec(title="MathPrinter"))
+    fig.canvas.draw()
+
+    title_top = ax.title.get_window_extent(fig.canvas.get_renderer()).y1
+    assert title_top <= fig.bbox.y1
 
 
 def sample_with(values, mode="cartesian"):

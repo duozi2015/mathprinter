@@ -1,7 +1,7 @@
 # 代码审查报告
 
-审查对象：MathPrinter v1（`mathprinter/`、`tests/`、`main.py`）
-测试结果：**82 passed**，`compileall` 通过。
+审查对象：MathPrinter v1.1.0（`mathprinter/`、`mathprinter/ui/`、`tests/`、`main.py`）
+测试结果：**88 passed**，`compileall` 通过。
 
 ## 结论
 
@@ -40,6 +40,21 @@
 
 新增测试：`suggests_log_scale`、`auto_log_ylim`、对数渲染、非正值掩码、
 固定范围校验、显式科学计数法、弹窗接受/拒绝记忆、`e^{e^{e^{x}}}` 回归。
+
+## 增量审查：v1.1.0 亮色 UI
+
+| 级别 | 问题 | 处理 |
+|---|---|---|
+| 关键 | `SegmentedControl` / `ToggleSwitch` 把尺寸存到 `self._w`，覆盖了 tkinter 的控件路径，创建时抛 `invalid command name` | 改名为 `self._width` / `self._height`，全文件检查无残留 |
+| 主要 | `RoundedEntry` 未映射时 `winfo_width()` 返回 1，背景图按 1px 生成，圆角边框不可见 | 宽度 ≤1 时回退到请求宽度 |
+| 主要 | Matplotlib 标题在 `top=0.92` 时超出画布顶部被裁切 | `subplots_adjust(top=0.88)` |
+| 主要 | 状态胶囊补间期间 `status_label.cget("fg")` 仍是旧色，测试与可读性都受影响 | 文字与前景色立即更新，仅背景色补间 |
+| 主要 | 拖动窗口时每帧重新生成卡片 `PhotoImage`，macOS 上明显卡顿 | 缩放时先画 Canvas 圆角占位，停止拖动 90ms 后再生成磨砂图 |
+| 次要 | 侧栏 310px 时曲线行控件拥挤，表达式被截断 | 侧栏加宽到 340px |
+| 次要 | 亮色主题下示例图仍使用深色 Catppuccin 配色 | `examples/preview.py` 改用 `LIGHT_PALETTE` 并重出 7 张图 |
+
+原生毛玻璃结论：`NSVisualEffectView` 放在标题栏可行；Tk 内容视图不透明，
+`systemTransparent` 在内容区域会渲染成黑色，因此不做整窗透明，卡片继续用 Pillow 磨砂模拟。
 
 ## 结构审查
 

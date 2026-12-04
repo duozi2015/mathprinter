@@ -40,13 +40,14 @@ def test_invalid_expression_is_rejected(tmp_path):
     root.withdraw()
     try:
         from mathprinter.app import MathPrinterApp
+        from mathprinter.ui.theme import LIGHT
 
         app = MathPrinterApp(root)
         app.expr1_var.set("sin(")
         app.on_draw()
 
         assert app.curves == []
-        assert app.status_label.cget("fg") == "#f38ba8"
+        assert app.status_label.cget("fg") == LIGHT.danger
     finally:
         root.destroy()
 

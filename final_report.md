@@ -1,10 +1,10 @@
-# MathPrinter v1 完成报告
+# MathPrinter 完成报告（v1.1.0）
 
 ## 一、项目概览
 
 一个本地数学绘图工具：输入表达式（含直接粘贴的 LaTeX），得到可缩放、可保存、可多曲线对比的函数图像。
 
-- 界面：tkinter（ttk，深色主题）
+- 界面：tkinter + Pillow，亮色 Apple 风格玻璃卡片、分段控件与克制动效
 - 计算：NumPy + SymPy
 - 绘图：Matplotlib（`FigureCanvasTkAgg` 内嵌画布）
 - 平台：macOS / Python 3.14 实测通过
@@ -18,11 +18,12 @@
 | `mathprinter/latex2expr.py` | LaTeX / Unicode → 普通表达式（递归花括号解析） |
 | `mathprinter/parser.py` | SymPy 白名单解析、超时、求导、化简、NumPy 编译 |
 | `mathprinter/plotter.py` | 采样、断点处理、自动纵轴、Figure 渲染 |
-| `mathprinter/model.py` | 数据类、模式映射、调色板与主题 |
+| `mathprinter/model.py` | 数据类、模式映射、亮/暗调色板与图表主题 |
 | `mathprinter/app.py` | tkinter 界面、曲线列表、事件绑定 |
-| `tests/` | 82 个 pytest 用例 |
-| `examples/preview.py` | 无界面生成 7 张示例图 |
-| `design.md` / `plan.md` / `review.md` | 设计、计划、审查记录 |
+| `mathprinter/ui/` | 主题 token、磨砂卡片、自定义控件、动效、原生标题栏 |
+| `tests/` | 88 个 pytest 用例 |
+| `examples/preview.py` | 无界面生成 7 张亮色示例图 |
+| `design.md` / `design_light.md` / `plan.md` / `review.md` | 设计、亮色改造、计划、审查记录 |
 | `README.md` | 安装、使用、语法与限制 |
 
 ## 三、运行方式
@@ -47,7 +48,7 @@ python3 -m venv .venv
 3. 直角坐标可叠加一阶导数（虚线）；
 4. LaTeX / Unicode 输入：`\frac`、`\sqrt[n]`、上标、`\sin x`、`\left|...\right|`、`π/θ/√/²` 等；
 5. 隐式乘号：`2x`、`3sin(x)`、`x(x+1)`；
-6. 渐近线断点、分位数自动纵轴、深色主题、中文字体；
+6. 渐近线断点、分位数自动纵轴、亮色 Apple 风格界面、中文字体；
 7. **数量级自适应**：`max|y|/min|y| > 1e6` 且全为正时提示切换对数纵轴，
    对数范围取 `10**percentile(log10(y), [5, 95])`；线性模式大数量级刻度显式写成 `1.5e24`；
 8. 回车绘制、工具栏缩放/平移/保存；
@@ -58,7 +59,7 @@ python3 -m venv .venv
 
 ```
 $ .venv/bin/python -m pytest -q
-82 passed
+88 passed
 ```
 
 覆盖范围：
@@ -101,7 +102,11 @@ $ .venv/bin/python -m pytest -q
 
 ## 十、收尾说明
 
-当前目录不是 git 仓库，因此没有执行合并/建 PR 等分支收尾操作；所有交付物已直接落在工作目录中。
+项目已在本地初始化为 git 仓库：
+- `v1.0.0`：初始功能版本；
+- `v1.1.0`：亮色 Apple 风格 UI、性能优化与文档更新。
+
+没有远程仓库，因此未执行推送或建 PR；所有交付物直接提交在 `main` 分支。
 
 ## 十一、`e^{e^{e^{x}}}` 纵轴问题修复
 
@@ -117,5 +122,17 @@ $ .venv/bin/python -m pytest -q
 - 线性模式下数量级 ≥ 1e4 或 < 1e-3 时，刻度直接显示 `1.5e24`，并隐藏 offset 文本；
 - 自动纵轴不再给全正数据加负 padding；
 - 拒绝过一次后记住当前曲线组合，不重复弹窗；
-- 新增 12 个测试（含该表达式的回归测试），总计 82 个。
+- 新增 12 个测试（含该表达式的回归测试），当时总计 82 个（v1.1 增加到 88 个）。
+
+## 十二、v1.1.0 亮色 Apple 风格改造
+
+- 新增 `mathprinter/ui/`：`theme.py`、`glass.py`、`widgets.py`、`anim.py`、`vibrancy.py`。
+- 模式选择改为 Apple 分段控件；输入框、按钮、开关、状态胶囊全部换成圆角自绘控件。
+- 卡片使用 Pillow 磨砂底图 + 半透明白 + 发丝描边 + 柔和阴影；macOS 标题栏可选原生毛玻璃。
+- Matplotlib 默认切换为亮色 `LIGHT_THEME`，曲线调色板换成 Apple 系统色；7 张示例图重新生成。
+- 动效基于 `after()`，可用 `MATHPINTER_REDUCED_MOTION=1` 关闭。
+- 窗口缩放采用“轻量占位 + 90ms 防抖”，避免反复生成 `PhotoImage` 造成拖动卡顿。
+- 修复：分段控件/开关误用 tkinter 内部 `_w`、圆角输入框初始宽度为 1px、图表标题被裁切、
+  状态胶囊动画期间前景色读取滞后。
+- 测试：**88 passed**；`compileall` 通过；本地提交并打 `v1.1.0` 标签。
 

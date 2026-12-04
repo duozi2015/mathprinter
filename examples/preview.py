@@ -17,7 +17,7 @@ sys.path.insert(0, str(ROOT))
 
 from mathprinter import parser, plotter  # noqa: E402
 from mathprinter.app import apply_matplotlib_fonts  # noqa: E402
-from mathprinter.model import PlotSpec  # noqa: E402
+from mathprinter.model import LIGHT_PALETTE, PlotSpec  # noqa: E402
 
 OUT = Path(__file__).resolve().parent
 
@@ -69,8 +69,8 @@ def main() -> None:
     save(
         "01_cartesian.png",
         [
-            curve(r"\frac{\sin x}{x}", "#f38ba8", "sin(x)/x"),
-            curve("x^2/20 - 2", "#89b4fa", "x²/20 − 2", derivative=True),
+            curve(r"\frac{\sin x}{x}", LIGHT_PALETTE[1], "sin(x)/x"),
+            curve("x^2/20 - 2", LIGHT_PALETTE[0], "x²/20 − 2", derivative=True),
         ],
         PlotSpec(xmin=-15, xmax=15, samples=3000, title="直角坐标 · 多曲线与导数"),
     )
@@ -78,36 +78,36 @@ def main() -> None:
     save(
         "02_discontinuities.png",
         [
-            curve("tan(x)", "#f9e2af", "tan(x)"),
-            curve("1/x", "#a6e3a1", "1/x"),
+            curve("tan(x)", LIGHT_PALETTE[3], "tan(x)"),
+            curve("1/x", LIGHT_PALETTE[2], "1/x"),
         ],
         PlotSpec(xmin=-6.28, xmax=6.28, ymin=-8, ymax=8, samples=4000, title="渐近线断点处理"),
     )
 
     save(
         "03_polar.png",
-        [polar("1 + cos(theta)", "#cba6f7", "r = 1 + cos θ")],
+        [polar("1 + cos(theta)", LIGHT_PALETTE[4], "r = 1 + cos θ")],
         PlotSpec(tmin=0, tmax=2 * np.pi, samples=2000, title="极坐标 · 心形线"),
     )
 
     save(
         "04_parametric.png",
-        [parametric("sin(3*t)", "sin(4*t)", "#94e2d5")],
+        [parametric("sin(3*t)", "sin(4*t)", LIGHT_PALETTE[5])],
         PlotSpec(tmin=0, tmax=2 * np.pi, samples=3000, title="参数方程 · 李萨如图形"),
     )
 
     save(
         "05_latex_unicode.png",
         [
-            curve(r"e^{-x^2}", "#fab387", "e^(−x²)"),
-            curve("√x", "#b4befe", "√x"),
+            curve(r"e^{-x^2}", LIGHT_PALETTE[3], "e^(−x²)"),
+            curve("√x", LIGHT_PALETTE[7], "√x"),
         ],
         PlotSpec(xmin=-3, xmax=6, samples=2000, title="LaTeX / Unicode 输入"),
     )
 
     save(
         "06_extreme_log.png",
-        [curve(r"e^{e^{e^{x}}}", "#f38ba8", "e^(e^(e^x))")],
+        [curve(r"e^{e^{e^{x}}}", LIGHT_PALETTE[1], "e^(e^(e^x))")],
         PlotSpec(
             xmin=-10,
             xmax=10,
@@ -119,7 +119,7 @@ def main() -> None:
 
     save(
         "07_linear_ticks.png",
-        [curve(r"e^{e^{e^{x}}}", "#f38ba8", "e^(e^(e^x))")],
+        [curve(r"e^{e^{e^{x}}}", LIGHT_PALETTE[1], "e^(e^(e^x))")],
         PlotSpec(
             xmin=-10,
             xmax=10,

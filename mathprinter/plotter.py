@@ -9,7 +9,7 @@ import numpy as np
 from matplotlib.figure import Figure
 from matplotlib.ticker import FuncFormatter, MaxNLocator
 
-from .model import DARK_THEME, PlotSpec, PlotTheme
+from .model import LIGHT_THEME, PlotSpec, PlotTheme
 
 __all__ = [
     "PlotCurve",
@@ -208,12 +208,12 @@ def render_figure(
     fig: Figure,
     samples: list[Sample],
     spec: PlotSpec,
-    theme: PlotTheme = DARK_THEME,
+    theme: PlotTheme = LIGHT_THEME,
 ) -> "Axes":
     """清空并重绘 Figure，返回新建的 Axes。"""
     fig.clear()
     fig.patch.set_facecolor(theme.fig_bg)
-    fig.subplots_adjust(left=0.09, right=0.97, top=0.92, bottom=0.10)
+    fig.subplots_adjust(left=0.09, right=0.97, top=0.88, bottom=0.11)
 
     ax = fig.add_subplot(111)
     _style_axes(ax, theme)
@@ -226,9 +226,9 @@ def render_figure(
             sample.x,
             y,
             color=sample.color,
-            linewidth=2.0,
+            linewidth=2.2,
             linestyle="--" if sample.dashed else "-",
-            alpha=0.7 if sample.dashed else 1.0,
+            alpha=0.55 if sample.dashed else 1.0,
             label=sample.label or None,
             zorder=2 if sample.dashed else 3,
         )
@@ -255,15 +255,19 @@ def render_figure(
             loc="best",
             facecolor=theme.legend_bg,
             edgecolor=theme.border,
-            framealpha=0.92,
-            fontsize=9,
+            framealpha=0.95,
+            fontsize=10,
             labelcolor=theme.text,
+            fancybox=True,
+            borderpad=0.6,
+            labelspacing=0.5,
+            handlelength=1.8,
         )
 
     if spec.title:
-        ax.set_title(spec.title, color=theme.text, fontsize=13, pad=12, fontweight=600)
-    ax.set_xlabel("x", color=theme.muted, fontsize=10)
-    ax.set_ylabel("y", color=theme.muted, fontsize=10)
+        ax.set_title(spec.title, color=theme.text, fontsize=14, pad=14, fontweight=600)
+    ax.set_xlabel("x", color=theme.muted, fontsize=10, labelpad=6)
+    ax.set_ylabel("y", color=theme.muted, fontsize=10, labelpad=6)
     return ax
 
 
@@ -319,8 +323,8 @@ def _format_scientific_tick(value: float, _position=None) -> str:
 def _style_axes(ax, theme: PlotTheme) -> None:
     ax.set_facecolor(theme.axes_bg)
     ax.set_axisbelow(True)
-    ax.grid(True, color=theme.grid, linewidth=0.8, linestyle="--", alpha=0.55)
-    ax.tick_params(colors=theme.muted, labelsize=9, length=4)
+    ax.grid(True, color=theme.grid, linewidth=0.8, linestyle="-", alpha=0.9)
+    ax.tick_params(colors=theme.muted, labelsize=9, length=0, pad=7)
     ax.xaxis.set_major_locator(MaxNLocator(nbins=9))
     ax.yaxis.set_major_locator(MaxNLocator(nbins=8))
     for spine in ax.spines.values():

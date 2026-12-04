@@ -5,8 +5,20 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 
+# 亮色背景下辨识度较高的 8 色（Apple 系统色系）
+LIGHT_PALETTE = [
+    "#0071E3",
+    "#FF3B30",
+    "#248A3D",
+    "#FF9500",
+    "#AF52DE",
+    "#0096C7",
+    "#FF2D55",
+    "#5856D6",
+]
+
 # 深色背景下辨识度较高的 8 色
-PALETTE = [
+DARK_PALETTE = [
     "#f38ba8",
     "#89b4fa",
     "#a6e3a1",
@@ -16,6 +28,8 @@ PALETTE = [
     "#fab387",
     "#b4befe",
 ]
+
+PALETTE = LIGHT_PALETTE
 
 MODE_LABELS = {
     "cartesian": "直角坐标 y=f(x)",
@@ -73,3 +87,15 @@ class PlotTheme:
 
 
 DARK_THEME = PlotTheme()
+
+# 亮色图表主题：白底、浅灰网格、Apple 蓝强调色
+LIGHT_THEME = PlotTheme(
+    fig_bg="#FFFFFF",
+    axes_bg="#FFFFFF",
+    text="#1D1D1F",
+    muted="#6E6E73",
+    grid="#E5E5EA",
+    border="#D2D2D7",
+    accent="#0071E3",
+    legend_bg="#FFFFFF",
+)
