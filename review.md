@@ -1,7 +1,7 @@
 # 代码审查报告
 
-审查对象：MathPrinter v1.2.0（`mathprinter/`、`mathprinter/ui/`、`tests/`、`main.py`、打包脚本）
-测试结果：**108 passed**，`compileall` 通过；`.app --self-test` 通过；DMG 挂载后自检通过。
+审查对象：MathPrinter v1.3.0（`mathprinter/`、`mathprinter/ui/`、`tests/`、`main.py`、打包脚本）
+测试结果：**113 passed**，`compileall` 通过；`.app --self-test` 通过；DMG 挂载后自检通过。
 
 ## 结论
 
@@ -72,6 +72,23 @@
 打包结论：PyInstaller 6.22.3 可以正常打包 Python 3.14 + TkAgg + Matplotlib + SymPy；
 `dist/MathPrinter.app` 约 82MB，DMG 约 45MB。使用 ad-hoc 签名，本机可直接运行；
 跨机器分发仍建议 Developer ID 签名与公证。
+
+## 增量审查：v1.3.0 启动动画
+
+| 级别 | 问题 | 处理 |
+|---|---|---|
+| 主要 | tkinter 的 `Canvas.lift()` / `tkraise()` 被重定向为画布 item 的 `tag_raise`，无参数调用会抛 `wrong # args` | 改用 Tk 窗口命令 `tk.call("raise", canvas._w)`，并加异常保护 |
+| 主要 | 启动遮罩在测试的 `withdraw()` 窗口中仍会拦截回车，导致既有界面测试直接调用 `on_draw()` 时被挡 | 用 `canvas.winfo_ismapped()` 判断遮罩是否真的显示；隐藏窗口不拦截 |
+| 主要 | 直接创建遮罩会多一帧主界面闪烁 | 在 `__init__` 中、`mainloop()` 之前用 `place(relwidth=1, relheight=1)` 盖住整个窗口，再由首次 `<Configure>` 启动时间轴 |
+| 次要 | `MATHPINTER_REDUCED_MOTION=1` 时仍会等待 5.5s | 减少动效时完全不创建遮罩，直接回调完成 |
+| 次要 | 窗口缩小时标题字号/位置不跟随 | 监听 `<Configure>`，按窗口宽度重算字号、标题与版本号位置 |
+| 次要 | 滑动期间画布移动可能触发大量重排 | 仅在尺寸变化时重绘；位置移动直接 `place_configure(x=...)` |
+
+时间轴实测：空白结束 **0.556s**，标题渐显完成 **1.568s**，左滑开始 **4.569s**，
+遮罩销毁 **5.572s**；与需求中的 0.5s / 1s / 3s / 1s 一致。
+
+视觉验证：在应用进程内用 `NSView.cacheDisplayInRect` 抓取内容视图，确认空白、渐显中段、
+标题+灰色版本号、保持、左滑露出主界面五个阶段均正确。
 
 ## 结构审查
 

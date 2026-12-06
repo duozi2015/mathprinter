@@ -1,4 +1,4 @@
-# MathPrinter 完成报告（v1.2.0）
+# MathPrinter 完成报告（v1.3.0）
 
 ## 一、项目概览
 
@@ -21,10 +21,10 @@
 | `mathprinter/intersections.py` | 交点检测、分数/π 格式化、画布标注 |
 | `mathprinter/model.py` | 数据类、模式映射、亮/暗调色板与图表主题 |
 | `mathprinter/app.py` | tkinter 界面、曲线列表、事件绑定 |
-| `mathprinter/ui/` | 主题 token、磨砂卡片、自定义控件、动效、原生标题栏 |
+| `mathprinter/ui/` | 主题 token、磨砂卡片、自定义控件、启动动画、动效、原生标题栏 |
 | `build_dmg.sh` / `MathPrinter.spec` | PyInstaller 构建与 DMG 打包 |
 | `scripts/make_icon.py` | 生成 1024px 图标与 `.icns` |
-| `tests/` | 108 个 pytest 用例 |
+| `tests/` | 113 个 pytest 用例 |
 | `examples/preview.py` | 无界面生成 7 张亮色示例图 |
 | `design.md` / `design_light.md` / `plan.md` / `review.md` | 设计、亮色改造、计划、审查记录 |
 | `README.md` | 安装、使用、语法、打包与限制 |
@@ -58,13 +58,15 @@ python3 -m venv .venv
 9. 中文错误提示、3 秒解析超时、危险输入拦截；
 10. 状态栏展示 SymPy 化简结果；
 11. **自动求交点**：对当前可见曲线两两求交，标注 `π/4`、`1/2`、`√2/2` 等精确形式和小数；
-    支持穿越交点、相切交点、参数方程/极坐标折线求交。
+    支持穿越交点、相切交点、参数方程/极坐标折线求交；
+12. **启动动画**：空白 0.5s → 彩色标题 1s 渐显 → 保持 3s（同步显示灰色版本号与
+    `by douzi2015`）→ 整体左滑 1s 露出主界面；`MATHPINTER_REDUCED_MOTION=1` 可跳过。
 
 ## 五、测试与验收
 
 ```
 $ .venv/bin/python -m pytest -q
-108 passed
+113 passed
 ```
 
 覆盖范围：
@@ -75,7 +77,9 @@ $ .venv/bin/python -m pytest -q
 - `test_intersections.py`：直线/抛物线交点、平行线、相切交点、`sin/cos` 的 π 形式、
   极坐标圆与直线、完全重合提示、去重/截断、格式化与画布标注；
 - `test_app_smoke.py`：真实创建 Tk 窗口、绘制 LaTeX 公式、保存 PNG、错误输入不崩溃、
-  从界面求交点与清除标记。
+  从界面求交点与清除标记；
+- `test_splash.py`：启动时间轴常量、多色渐变端点/中点、reduced-motion 跳过、
+  标题/版本号布局与遮罩清理。
 
 示例图（`examples/`）已人工核对：直角坐标、渐近线、心形线、李萨如、LaTeX/Unicode、对数纵轴均正确。
 
@@ -115,7 +119,8 @@ $ .venv/bin/python -m pytest -q
 项目已在本地初始化为 git 仓库：
 - `v1.0.0`：初始功能版本；
 - `v1.1.0`：亮色 Apple 风格 UI、性能优化与文档更新；
-- `v1.2.0`：自动求交点、分数/π 标注、DMG 打包。
+- `v1.2.0`：自动求交点、分数/π 标注、DMG 打包；
+- `v1.3.0`：启动渐显 / 左滑动画、版本号 byline 与 reduced-motion 支持。
 
 没有远程仓库，因此未执行推送或建 PR；所有交付物直接提交在 `main` 分支。
 
@@ -165,4 +170,21 @@ $ .venv/bin/python -m pytest -q
   - ad-hoc 签名；DMG 内含 `/Applications` 快捷方式，可直接拖入安装；
   - `main.py --version` / `--self-test` 用于验证打包后的核心模块。
 - 测试：**108 passed**；`compileall` 通过；`.app --self-test` 与 DMG 挂载后自检均通过。
+
+## 十四、v1.3.0 启动动画
+
+- 新增 `mathprinter/ui/splash.py`：覆盖整个主界面的启动遮罩，不创建额外窗口、不抢焦点。
+- 时间轴：
+  - `0.0 ~ 0.5s` 空白；
+  - `0.5 ~ 1.5s` `MathPrinter` 大字按蓝 → 靛蓝 → 紫 → 粉的渐变逐字渐显；
+  - `1.5 ~ 1.9s` 标题下方灰色渐显 `v1.3.0 · by douzi2015`；
+  - `1.5 ~ 4.5s` 标题保持；
+  - `4.5 ~ 5.5s` 整个遮罩向左滑出，露出主界面。
+- 使用 tkinter Canvas 文本逐字插值颜色，避免每帧生成大尺寸 `PhotoImage`；
+  窗口缩放时按宽度重算字号与位置。
+- `MATHPINTER_REDUCED_MOTION=1` 时完全不创建遮罩，直接进入主界面。
+- 修复：`Canvas.lift()` 在 tkinter 中指向 item 的 `tag_raise`，改用 Tk 窗口 `raise` 命令；
+  遮罩仅在真正映射时拦截回车，隐藏窗口（测试）不受影响。
+- 实测时间轴：空白结束 0.556s、标题完成 1.568s、左滑开始 4.569s、遮罩销毁 5.572s。
+- 测试：**113 passed**；`compileall` 通过；`.app --self-test` 与 DMG 挂载后自检均通过。
 

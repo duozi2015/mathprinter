@@ -15,7 +15,7 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolb
 from matplotlib.figure import Figure
 from PIL import ImageTk
 
-from . import intersections, parser, plotter
+from . import __version__, intersections, parser, plotter
 from .model import (
     MODE_LABELS,
     MODE_VARIABLES,
@@ -24,6 +24,7 @@ from .model import (
     PlotSpec,
 )
 from .ui.glass import rounded_image
+from .ui.splash import SplashOverlay
 from .ui.theme import (
     FONT,
     LIGHT,
@@ -72,6 +73,8 @@ class MathPrinterApp:
         self._tool_mode: str | None = None
         self._chrome_done = False
         self._intersections: list[intersections.Intersection] = []
+        self._splash: SplashOverlay | None = None
+        self._splash_active = False
 
         apply_matplotlib_fonts()
         self._configure_window()
@@ -83,7 +86,8 @@ class MathPrinterApp:
         self._refresh_curve_list()
         self._draw_placeholder()
 
-        # 窗口映射后再应用原生标题栏
+        # 先盖住主界面，再在窗口映射后应用原生标题栏
+        self._start_splash()
         self.root.after(80, self._apply_chrome)
 
     # ------------------------------------------------------------------ #
@@ -143,6 +147,37 @@ class MathPrinterApp:
         if self._chrome_done:
             return
         self._chrome_done = apply_macos_chrome(self.root, bg=LIGHT.bg)
+
+    # ------------------------------------------------------------------ #
+    # 启动动画
+    # ------------------------------------------------------------------ #
+
+    def _start_splash(self) -> None:
+        self._splash_active = True
+        self._splash = SplashOverlay(
+            self.root,
+            version=__version__,
+            on_done=self._on_splash_done,
+        )
+        self._splash.start()
+
+    def _on_splash_done(self) -> None:
+        self._splash_active = False
+        self._splash = None
+        try:
+            self.expr1_entry.focus_set()
+        except tk.TclError:
+            pass
+
+    def _splash_blocks_input(self) -> bool:
+        """遮罩真正显示时才拦截回车，隐藏窗口（测试）不拦截。"""
+        splash = self._splash
+        if not self._splash_active or splash is None or splash.canvas is None:
+            return False
+        try:
+            return bool(splash.canvas.winfo_ismapped())
+        except tk.TclError:
+            return False
 
     # ------------------------------------------------------------------ #
     # 布局
@@ -1019,6 +1054,8 @@ class MathPrinterApp:
     # ------------------------------------------------------------------ #
 
     def on_draw(self) -> None:
+        if self._splash_blocks_input():
+            return
         self._set_status("正在解析表达式…", kind="neutral")
         self.root.update_idletasks()
         if not self._add_current_curve():

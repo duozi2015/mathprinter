@@ -48,7 +48,9 @@ python3 -m venv .venv
 - 卡片、输入框、按钮和状态胶囊都由 Pillow 生成圆角/阴影，不依赖系统主题。
 - 模式选择使用 Apple 风格分段控件，选中胶囊会平滑滑动。
 - 拖动窗口时先绘制轻量占位，停止拖动后再生成磨砂纹理，避免窗口缩放卡顿。
-- 需要完全关闭动效（例如录屏或远程桌面）时：
+- **启动动画**：空白 0.5s → 彩色 `MathPrinter` 大字在 1s 内渐显 → 保持 3s，
+  同时显示灰色版本号与 `by douzi2015` → 整体向左滑出 1s，露出主界面。
+- 需要完全关闭动效（包括启动动画，例如录屏或远程桌面）时：
 
 ```bash
 MATHPINTER_REDUCED_MOTION=1 ./run.sh
@@ -177,6 +179,7 @@ math_printer/
 │       ├── theme.py        # 颜色、字体、圆角、动效 token
 │       ├── glass.py        # Pillow 磨砂纹理、圆角卡片、阴影
 │       ├── widgets.py      # GlassCard / RoundedEntry / PillButton / 分段控件等
+│       ├── splash.py       # 启动遮罩：彩色标题渐显、版本号、左滑退场
 │       ├── anim.py         # after() 补间动画与 reduced-motion
 │       └── vibrancy.py     # macOS 原生标题栏毛玻璃（可选）
 ├── scripts/make_icon.py    # 生成 1024px 图标与 .icns
