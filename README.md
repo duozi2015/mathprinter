@@ -16,6 +16,8 @@
 - **数学上更可靠**：`tan(x)`、`1/x` 的渐近线自动断开；自动纵轴忽略离群点
 - **数量级自适应**：当数据最大值/最小值超过 1e6 且全为正数时，提示切换对数纵轴；
   线性模式下大数量级刻度直接显示 `1.5e24`，不再隐藏 `1e25` 偏移量
+- **自动求交点**：对当前可见曲线两两求交，标出 `π/4`、`1/2`、`√2/2` 这类分数/精确形式，
+  并附上小数坐标；支持穿越交点和相切交点
 - **交互**：回车即绘制；Matplotlib 工具栏支持缩放、平移、保存 PNG/SVG
 - **亮色 Apple 风格界面**：玻璃卡片、圆角输入框、分段控件、状态胶囊与克制动效；
   macOS 下可选启用原生标题栏毛玻璃
@@ -55,6 +57,31 @@ MATHPINTER_REDUCED_MOTION=1 ./run.sh
 - macOS 原生标题栏毛玻璃是可选的。安装 `pyobjc-framework-Cocoa` 后自动启用；
   未安装或调用失败时会自动回退到 Pillow 方案，不影响使用。
 
+### 打包 macOS DMG
+
+项目自带 PyInstaller 配置和打包脚本：
+
+```bash
+./build_dmg.sh
+```
+
+脚本会：
+
+1. 生成 `build/MathPrinter.icns` 应用图标；
+2. 用 `MathPrinter.spec` 构建 `dist/MathPrinter.app`；
+3. 做 ad-hoc 签名；
+4. 生成带 `/Applications` 快捷方式的 `dist/MathPrinter-<版本>.dmg`。
+
+打包后的应用可以直接运行自检，不打开窗口：
+
+```bash
+dist/MathPrinter.app/Contents/MacOS/MathPrinter --version
+dist/MathPrinter.app/Contents/MacOS/MathPrinter --self-test
+```
+
+> 本地 ad-hoc 签名适合自己使用。如果把 DMG 发给别人，对方首次打开可能需要在
+> “系统设置 → 隐私与安全性”里允许；正式分发建议使用 Apple Developer ID 签名和公证。
+
 ## 使用
 
 1. 顶部选择**模式**；
@@ -66,7 +93,10 @@ MATHPINTER_REDUCED_MOTION=1 ./run.sh
    - `f′` 为同时绘制一阶导数
    - 点击表达式把曲线取回输入框修改
    - `×` 删除
-6. 右下角工具栏可以缩放、平移、保存图片。
+6. 想找交点时，先确保至少两条曲线处于**可见**状态，再点侧栏底部的 **求交点**；
+   交点会用空心圆标出，并显示“分数/π 形式 + 小数”两行标签。
+   **清除标记** 只移除交点标记，不影响曲线。
+7. 右下角工具栏可以缩放、平移、保存图片。
 
 ### 视野与采样
 
@@ -132,12 +162,15 @@ MATHPINTER_REDUCED_MOTION=1 ./run.sh
 
 ```
 math_printer/
-├── main.py                 # 启动入口
+├── main.py                 # 启动入口（支持 --version / --self-test）
 ├── run.sh                  # 使用 .venv 启动
+├── build_dmg.sh            # 构建 .app + DMG
+├── MathPrinter.spec        # PyInstaller 配置
 ├── mathprinter/
 │   ├── latex2expr.py       # LaTeX / Unicode → 普通表达式
 │   ├── parser.py           # SymPy 解析（白名单 + 超时）→ NumPy 函数
 │   ├── plotter.py          # 采样、断点处理、自动纵轴、渲染
+│   ├── intersections.py    # 交点检测、分数/π 格式化、画布标注
 │   ├── model.py            # 数据类、亮/暗调色板与图表主题
 │   ├── app.py              # tkinter 界面、曲线列表、事件绑定
 │   └── ui/
@@ -146,6 +179,7 @@ math_printer/
 │       ├── widgets.py      # GlassCard / RoundedEntry / PillButton / 分段控件等
 │       ├── anim.py         # after() 补间动画与 reduced-motion
 │       └── vibrancy.py     # macOS 原生标题栏毛玻璃（可选）
+├── scripts/make_icon.py    # 生成 1024px 图标与 .icns
 ├── tests/                  # pytest 单元 / 冒烟测试
 ├── examples/preview.py     # 无界面生成示例图
 ├── design.md               # 初版设计文档
@@ -166,7 +200,10 @@ math_printer/
 - 不支持分段函数（`cases`）、矩阵、积分号、求和号；
 - 不支持复数图像，只绘制实数值；
 - 单条表达式解析超过 3 秒会提示超时；
-- 参数方程与极坐标暂不支持导数曲线。
+- 参数方程与极坐标暂不支持导数曲线；
+- 交点检测是数值方法：直角坐标用二分/黄金分割精修，参数方程/极坐标用折线求交 +
+  参数空间牛顿迭代；完全重合的曲线有无数个交点，只提示“重合”而不逐个标记；
+- 交点标签最多显示 24 个，交点总数最多保留 48 个（避免极端振荡函数把图面塞满）。
 
 ## 解析流程
 

@@ -120,6 +120,48 @@ def test_log_axis_prompt_decline_is_remembered(monkeypatch):
         root.destroy()
 
 
+def test_find_intersections_from_app():
+    root = _new_root_or_skip()
+    try:
+        from mathprinter.app import MathPrinterApp
+
+        app = MathPrinterApp(root)
+        app.expr1_var.set("x")
+        app.on_draw()
+        app.expr1_var.set("x^2")
+        app.on_draw()
+
+        app.on_find_intersections()
+        root.update()
+
+        assert len(app._intersections) == 2
+        assert app.status_label.cget("text").startswith("✓")
+        assert len(app.figure.axes[0].texts) >= 2
+
+        app.on_clear_intersections()
+        assert app._intersections == []
+        assert len(app.figure.axes[0].texts) == 0
+    finally:
+        root.destroy()
+
+
+def test_find_intersections_needs_two_visible_curves():
+    root = _new_root_or_skip()
+    try:
+        from mathprinter.app import MathPrinterApp
+        from mathprinter.ui.theme import LIGHT
+
+        app = MathPrinterApp(root)
+        app.expr1_var.set("x")
+        app.on_draw()
+
+        app.on_find_intersections()
+
+        assert app.status_label.cget("fg") == LIGHT.danger
+    finally:
+        root.destroy()
+
+
 def test_nested_exponential_uses_log_axis(monkeypatch):
     """回归：e^{e^{e^{x}}} 跨越数十个数量级，必须切到对数轴。"""
     root = _new_root_or_skip()

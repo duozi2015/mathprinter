@@ -1,4 +1,4 @@
-# MathPrinter 完成报告（v1.1.0）
+# MathPrinter 完成报告（v1.2.0）
 
 ## 一、项目概览
 
@@ -18,13 +18,16 @@
 | `mathprinter/latex2expr.py` | LaTeX / Unicode → 普通表达式（递归花括号解析） |
 | `mathprinter/parser.py` | SymPy 白名单解析、超时、求导、化简、NumPy 编译 |
 | `mathprinter/plotter.py` | 采样、断点处理、自动纵轴、Figure 渲染 |
+| `mathprinter/intersections.py` | 交点检测、分数/π 格式化、画布标注 |
 | `mathprinter/model.py` | 数据类、模式映射、亮/暗调色板与图表主题 |
 | `mathprinter/app.py` | tkinter 界面、曲线列表、事件绑定 |
 | `mathprinter/ui/` | 主题 token、磨砂卡片、自定义控件、动效、原生标题栏 |
-| `tests/` | 88 个 pytest 用例 |
+| `build_dmg.sh` / `MathPrinter.spec` | PyInstaller 构建与 DMG 打包 |
+| `scripts/make_icon.py` | 生成 1024px 图标与 `.icns` |
+| `tests/` | 108 个 pytest 用例 |
 | `examples/preview.py` | 无界面生成 7 张亮色示例图 |
 | `design.md` / `design_light.md` / `plan.md` / `review.md` | 设计、亮色改造、计划、审查记录 |
-| `README.md` | 安装、使用、语法与限制 |
+| `README.md` | 安装、使用、语法、打包与限制 |
 
 ## 三、运行方式
 
@@ -53,13 +56,15 @@ python3 -m venv .venv
    对数范围取 `10**percentile(log10(y), [5, 95])`；线性模式大数量级刻度显式写成 `1.5e24`；
 8. 回车绘制、工具栏缩放/平移/保存；
 9. 中文错误提示、3 秒解析超时、危险输入拦截；
-10. 状态栏展示 SymPy 化简结果。
+10. 状态栏展示 SymPy 化简结果；
+11. **自动求交点**：对当前可见曲线两两求交，标注 `π/4`、`1/2`、`√2/2` 等精确形式和小数；
+    支持穿越交点、相切交点、参数方程/极坐标折线求交。
 
 ## 五、测试与验收
 
 ```
 $ .venv/bin/python -m pytest -q
-88 passed
+108 passed
 ```
 
 覆盖范围：
@@ -67,7 +72,10 @@ $ .venv/bin/python -m pytest -q
 - `test_latex2expr.py`：核心 LaTeX 命令、嵌套 frac/sqrt、包装符与前缀、Unicode、非法环境；
 - `test_parser.py`：向量化求值、隐式乘号/函数应用、常量、LaTeX 全链路、NaN 处理、安全拦截、求导、化简、超时；
 - `test_plotter.py`：采样端点、导数、断点、自动纵轴、极坐标/参数圆、渲染与固定纵轴；
-- `test_app_smoke.py`：真实创建 Tk 窗口、绘制 LaTeX 公式、保存 PNG、错误输入不崩溃。
+- `test_intersections.py`：直线/抛物线交点、平行线、相切交点、`sin/cos` 的 π 形式、
+  极坐标圆与直线、完全重合提示、去重/截断、格式化与画布标注；
+- `test_app_smoke.py`：真实创建 Tk 窗口、绘制 LaTeX 公式、保存 PNG、错误输入不崩溃、
+  从界面求交点与清除标记。
 
 示例图（`examples/`）已人工核对：直角坐标、渐近线、心形线、李萨如、LaTeX/Unicode、对数纵轴均正确。
 
@@ -91,7 +99,9 @@ $ .venv/bin/python -m pytest -q
 - 不支持复数图像与隐函数；
 - 参数方程、极坐标暂不支持导数曲线；
 - 切换模式会重置对应范围输入；
-- 单条曲线解析超过 3 秒会提示超时。
+- 单条曲线解析超过 3 秒会提示超时；
+- 交点检测是数值方法；完全重合的曲线有无数个交点，只提示“重合”而不逐个标记；
+- 交点标签最多显示 24 个，交点总数最多保留 48 个。
 
 ## 九、后续可选优化
 
@@ -104,7 +114,8 @@ $ .venv/bin/python -m pytest -q
 
 项目已在本地初始化为 git 仓库：
 - `v1.0.0`：初始功能版本；
-- `v1.1.0`：亮色 Apple 风格 UI、性能优化与文档更新。
+- `v1.1.0`：亮色 Apple 风格 UI、性能优化与文档更新；
+- `v1.2.0`：自动求交点、分数/π 标注、DMG 打包。
 
 没有远程仓库，因此未执行推送或建 PR；所有交付物直接提交在 `main` 分支。
 
@@ -135,4 +146,23 @@ $ .venv/bin/python -m pytest -q
 - 修复：分段控件/开关误用 tkinter 内部 `_w`、圆角输入框初始宽度为 1px、图表标题被裁切、
   状态胶囊动画期间前景色读取滞后。
 - 测试：**88 passed**；`compileall` 通过；本地提交并打 `v1.1.0` 标签。
+
+## 十三、v1.2.0 自动求交点与 DMG
+
+- 新增 `mathprinter/intersections.py`：
+  - 直角坐标曲线用 `f(x)-g(x)` 变号 + 二分法求根，相切点用黄金分割找 `|f-g|` 极小值；
+  - 参数方程/极坐标把曲线视为折线，向量化求线段交点，再用二维牛顿迭代精修；
+  - 结果按坐标去重；完全重合的曲线提示“无穷多个交点”；
+  - `format_value` / `format_point` 用 SymPy `nsimplify` 尝试 `π`、`e`、`√2`、`√3`，
+    输出 `π/4`、`1/2`、`√2/2` 等精确形式，并始终附带 6 位小数；
+  - `annotate_axes` 画空心圆标记和两行标签，左右交替避免遮挡。
+- 界面：侧栏底部新增 **求交点**、**清除标记**；求交使用当前可见曲线，至少需要两条。
+- 求交结果在修改曲线、显示/隐藏、范围变化后自动清除，避免旧标记误导。
+- 打包：
+  - `scripts/make_icon.py` 用 Pillow 生成 1024px 图标并转 `.icns`；
+  - `MathPrinter.spec` + `build_dmg.sh` 构建 `dist/MathPrinter.app` 和
+    `dist/MathPrinter-1.2.0.dmg`（约 45MB）；
+  - ad-hoc 签名；DMG 内含 `/Applications` 快捷方式，可直接拖入安装；
+  - `main.py --version` / `--self-test` 用于验证打包后的核心模块。
+- 测试：**108 passed**；`compileall` 通过；`.app --self-test` 与 DMG 挂载后自检均通过。
 

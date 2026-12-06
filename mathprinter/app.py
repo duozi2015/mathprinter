@@ -15,7 +15,7 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolb
 from matplotlib.figure import Figure
 from PIL import ImageTk
 
-from . import parser, plotter
+from . import intersections, parser, plotter
 from .model import (
     MODE_LABELS,
     MODE_VARIABLES,
@@ -71,6 +71,7 @@ class MathPrinterApp:
         self._frost = None
         self._tool_mode: str | None = None
         self._chrome_done = False
+        self._intersections: list[intersections.Intersection] = []
 
         apply_matplotlib_fonts()
         self._configure_window()
@@ -565,17 +566,50 @@ class MathPrinterApp:
 
         footer = tk.Frame(parent, bg=LIGHT.surface_alt)
         footer.grid(row=2, column=0, sticky="ew", pady=(10, 0))
-        self.clear_button = PillButton(
+        tk.Label(
             footer,
+            text="交点 · 使用当前可见曲线",
+            bg=LIGHT.surface_alt,
+            fg=LIGHT.text_tertiary,
+            font=(FONT, 9),
+        ).pack(anchor="w", pady=(0, 4))
+
+        self.intersect_button = PillButton(
+            footer,
+            text="求交点",
+            variant="primary",
+            command=self.on_find_intersections,
+            width=250,
+            height=38,
+            font=(FONT, 11, "bold"),
+            backdrop=LIGHT.surface_alt,
+        )
+        self.intersect_button.pack(fill="x", pady=(0, 8))
+
+        actions = tk.Frame(footer, bg=LIGHT.surface_alt)
+        actions.pack(fill="x")
+        self.clear_marks_button = PillButton(
+            actions,
+            text="清除标记",
+            variant="secondary",
+            command=self.on_clear_intersections,
+            width=118,
+            height=34,
+            font=(FONT, 10),
+            backdrop=LIGHT.surface_alt,
+        )
+        self.clear_marks_button.pack(side="left", fill="x", expand=True, padx=(0, 4))
+        self.clear_button = PillButton(
+            actions,
             text="清空全部",
             variant="secondary",
             command=self.on_clear,
-            width=250,
-            height=36,
-            font=(FONT, 11),
+            width=118,
+            height=34,
+            font=(FONT, 10),
             backdrop=LIGHT.surface_alt,
         )
-        self.clear_button.pack(fill="x")
+        self.clear_button.pack(side="left", fill="x", expand=True, padx=(4, 0))
 
     def _build_plot(self, parent: tk.Frame) -> None:
         parent.configure(bg=LIGHT.card)
@@ -910,6 +944,76 @@ class MathPrinterApp:
         self._draw_placeholder()
         self._set_status("已清空曲线列表", kind="neutral")
 
+    def on_clear_intersections(self) -> None:
+        if not self._intersections:
+            self._set_status("当前没有交点标记", kind="neutral")
+            return
+        self._intersections = []
+        self._render()
+        self._set_status("已清除交点标记", kind="neutral")
+
+    def on_find_intersections(self) -> None:
+        visible = [curve for curve in self.curves if curve.visible]
+        if len(visible) < 2:
+            self._set_status("至少需要两条可见曲线才能求交点", error=True)
+            return
+
+        try:
+            spec = self._read_spec()
+        except ValueError as exc:
+            self._set_status(str(exc), error=True)
+            return
+
+        prepared: list[plotter.PlotCurve] = []
+        errors: list[str] = []
+        for curve in visible:
+            try:
+                prepared.append(self._prepare(curve))
+            except parser.ExpressionTimeout:
+                errors.append(f"{curve.label}: 解析超时")
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"{curve.label}: {exc}")
+
+        if len(prepared) < 2:
+            message = "；".join(errors) if errors else "至少需要两条可解析的可见曲线"
+            self._set_status(message[:160], error=True)
+            return
+
+        self._set_status("正在寻找交点…", kind="neutral")
+        self.root.update_idletasks()
+        try:
+            result = intersections.find_intersections(prepared, spec)
+        except Exception as exc:  # noqa: BLE001
+            self._set_status(f"求交点失败：{exc}", error=True)
+            return
+
+        points = [
+            point
+            for point in result.points
+            if not spec.log_y or point.y > 0
+        ]
+        self._intersections = points
+
+        if not points:
+            self._render()
+            if result.points and spec.log_y:
+                note = "交点位于对数纵轴的 y ≤ 0 区域，当前不可见"
+            else:
+                note = result.note or "没有找到交点"
+            self._set_status(note, kind="neutral")
+            return
+
+        self._render(keep_intersections=True)
+        if result.truncated:
+            suffix = f"（共 {result.total} 个，已截断）"
+        elif len(points) > intersections.MAX_LABELS:
+            suffix = f"（标注前 {intersections.MAX_LABELS} 个）"
+        else:
+            suffix = ""
+        if result.note:
+            suffix += f" · {result.note}"
+        self._set_status(f"✓ 找到 {len(points)} 个交点{suffix}", kind="success")
+
     # ------------------------------------------------------------------ #
     # 绘制
     # ------------------------------------------------------------------ #
@@ -1062,7 +1166,9 @@ class MathPrinterApp:
             log_y=self.log_y_var.get(),
         )
 
-    def _render(self) -> None:
+    def _render(self, *, keep_intersections: bool = False) -> None:
+        if not keep_intersections:
+            self._intersections = []
         if not self.curves:
             self._draw_placeholder()
             return
@@ -1109,7 +1215,9 @@ class MathPrinterApp:
                         self.log_y_var.set(True)
                         spec.log_y = True
 
-            plotter.render_figure(self.figure, samples, spec)
+            ax = plotter.render_figure(self.figure, samples, spec)
+            if keep_intersections and self._intersections:
+                intersections.annotate_axes(ax, self._intersections)
         except Exception as exc:  # noqa: BLE001
             self._set_status(f"绘制失败：{exc}", error=True)
             return
@@ -1135,6 +1243,7 @@ class MathPrinterApp:
         )
 
     def _draw_placeholder(self) -> None:
+        self._intersections = []
         self.figure.clear()
         self.figure.patch.set_facecolor(LIGHT.card)
         ax = self.figure.add_subplot(111)

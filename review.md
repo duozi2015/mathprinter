@@ -1,7 +1,7 @@
 # 代码审查报告
 
-审查对象：MathPrinter v1.1.0（`mathprinter/`、`mathprinter/ui/`、`tests/`、`main.py`）
-测试结果：**88 passed**，`compileall` 通过。
+审查对象：MathPrinter v1.2.0（`mathprinter/`、`mathprinter/ui/`、`tests/`、`main.py`、打包脚本）
+测试结果：**108 passed**，`compileall` 通过；`.app --self-test` 通过；DMG 挂载后自检通过。
 
 ## 结论
 
@@ -55,6 +55,23 @@
 
 原生毛玻璃结论：`NSVisualEffectView` 放在标题栏可行；Tk 内容视图不透明，
 `systemTransparent` 在内容区域会渲染成黑色，因此不做整窗透明，卡片继续用 Pillow 磨砂模拟。
+
+## 增量审查：v1.2.0 交点检测与 DMG
+
+| 级别 | 问题 | 处理 |
+|---|---|---|
+| 主要 | 相切交点（如 `y=x^2` 与 `y=0`）在偶对称采样下出现两个相等极小值，最初被“邻居必须更小”的条件漏掉 | 改用较大的邻居判断，再由黄金分割精修确认 |
+| 主要 | 交点只做折线插值，小数精度受采样密度限制 | 直角坐标改用二分法求根；参数/极坐标用二维牛顿在参数空间精修 |
+| 主要 | 导数虚线也会被当成曲线参与求交 | 检测前用 `replace(curve, show_derivative=False)` 排除导数 |
+| 次要 | `nsimplify(..., rational=True)` 会把 `π/4` 强行变成大分数 | 去掉 `rational=True`，依次尝试 `[π]`、`[π,e]`、`[π,e,√2,√3]`，取 `count_ops` 最小的结果 |
+| 次要 | 精确形式出现 `11·π/4` 这种别扭写法 | 在把 `*` 换成 `·` 之前先消除 `*π` / `*e` |
+| 次要 | 精确坐标与小数坐标相同时标签重复两行 | 两者相等时只显示一行 |
+| 次要 | 曲线完全重合时会产生大量无意义交点 | 检测 `|f-g|` 长期接近 0，直接提示“几乎完全重合（无穷多个交点）” |
+| 次要 | PyInstaller 打包后无法快速确认核心模块是否完整 | `main.py` 增加 `--version` / `--self-test`，无界面验证交点与格式化 |
+
+打包结论：PyInstaller 6.22.3 可以正常打包 Python 3.14 + TkAgg + Matplotlib + SymPy；
+`dist/MathPrinter.app` 约 82MB，DMG 约 45MB。使用 ad-hoc 签名，本机可直接运行；
+跨机器分发仍建议 Developer ID 签名与公证。
 
 ## 结构审查
 
