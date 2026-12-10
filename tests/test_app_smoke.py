@@ -182,3 +182,104 @@ def test_nested_exponential_uses_log_axis(monkeypatch):
         assert low < 10 < high
     finally:
         root.destroy()
+
+
+def test_query_point_from_app():
+    root = _new_root_or_skip()
+    try:
+        from mathprinter.app import MathPrinterApp
+
+        app = MathPrinterApp(root)
+        app.expr1_var.set("sin(x)")
+        app.on_draw()
+
+        app.query_axis_var.set("x")
+        app.query_value_var.set("pi/2")
+        app.on_query_point()
+        root.update()
+
+        assert app._query_result is not None
+        assert app._query_result.total == 1
+        assert app.status_label.cget("text").startswith("✓")
+        assert len(app.figure.axes[0].texts) == 1
+        assert len(app.figure.axes[0].collections) == 1
+    finally:
+        root.destroy()
+
+
+def test_query_input_prefix_overrides_axis_control():
+    root = _new_root_or_skip()
+    try:
+        from mathprinter.app import MathPrinterApp
+
+        app = MathPrinterApp(root)
+        app.expr1_var.set("x^2")
+        app.on_draw()
+
+        app.query_axis_var.set("x")
+        app.query_value_var.set("y=4")
+        app.on_query_point()
+        root.update()
+
+        assert app.query_axis_var.get() == "y"
+        assert app._query_result is not None
+        assert app._query_result.axis == "y"
+        assert app._query_result.total == 2
+    finally:
+        root.destroy()
+
+
+def test_query_needs_visible_curve():
+    root = _new_root_or_skip()
+    try:
+        from mathprinter.app import MathPrinterApp
+        from mathprinter.ui.theme import LIGHT
+
+        app = MathPrinterApp(root)
+        app.query_value_var.set("1")
+        app.on_query_point()
+
+        assert app.status_label.cget("fg") == LIGHT.danger
+        assert app._query_result is None
+    finally:
+        root.destroy()
+
+
+def test_query_invalid_coordinate_is_rejected():
+    root = _new_root_or_skip()
+    try:
+        from mathprinter.app import MathPrinterApp
+        from mathprinter.ui.theme import LIGHT
+
+        app = MathPrinterApp(root)
+        app.expr1_var.set("sin(x)")
+        app.on_draw()
+
+        app.query_value_var.set("x + 1")
+        app.on_query_point()
+
+        assert app.status_label.cget("fg") == LIGHT.danger
+    finally:
+        root.destroy()
+
+
+def test_clear_marks_also_clears_coordinate_query():
+    root = _new_root_or_skip()
+    try:
+        from mathprinter.app import MathPrinterApp
+
+        app = MathPrinterApp(root)
+        app.expr1_var.set("sin(x)")
+        app.on_draw()
+
+        app.query_value_var.set("0")
+        app.on_query_point()
+        root.update()
+        assert app._query_result is not None
+        assert len(app.figure.axes[0].texts) > 0
+
+        app.on_clear_intersections()
+        assert app._query_result is None
+        assert len(app.figure.axes[0].texts) == 0
+    finally:
+        root.destroy()

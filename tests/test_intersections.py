@@ -146,6 +146,38 @@ def test_arbitrary_decimal_does_not_invent_a_fraction():
     assert decimal == "0.123457"
 
 
+@pytest.mark.parametrize(
+    ("value", "exact"),
+    [
+        (math.pi / 6.0, "π/6"),
+        (3.0 * math.pi / 4.0, "3π/4"),
+        (7.0 * math.pi / 6.0, "7π/6"),
+        (2.0 * math.pi, "2π"),
+    ],
+)
+def test_simple_pi_multiples_remain_exact(value, exact):
+    exact_form, decimal = intersections.format_value(value)
+
+    assert exact_form == exact
+    assert decimal
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        13.0 * math.pi / 6.0,
+        19.0 * math.pi / 6.0,
+        11.0 * math.pi / 4.0,
+        -11.0 * math.pi / 4.0,
+    ],
+)
+def test_large_pi_multiples_fall_back_to_decimal(value):
+    exact_form, decimal = intersections.format_value(value)
+
+    assert exact_form is None
+    assert decimal
+
+
 def test_format_point_returns_exact_and_decimal():
     exact, decimal = intersections.format_point(math.pi / 4.0, math.sqrt(2.0) / 2.0)
 

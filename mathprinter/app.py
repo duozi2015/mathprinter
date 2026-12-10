@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import tkinter as tk
 from tkinter import font as tkfont
 from tkinter import messagebox, ttk
@@ -15,7 +16,7 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolb
 from matplotlib.figure import Figure
 from PIL import ImageTk
 
-from . import __version__, intersections, parser, plotter
+from . import __version__, coords, intersections, parser, plotter
 from .model import (
     MODE_LABELS,
     MODE_VARIABLES,
@@ -73,6 +74,7 @@ class MathPrinterApp:
         self._tool_mode: str | None = None
         self._chrome_done = False
         self._intersections: list[intersections.Intersection] = []
+        self._query_result: coords.QueryResult | None = None
         self._splash: SplashOverlay | None = None
         self._splash_active = False
 
@@ -134,6 +136,8 @@ class MathPrinterApp:
         self.y_min_var = tk.StringVar()
         self.y_max_var = tk.StringVar()
         self.log_y_var = tk.BooleanVar(value=False)
+        self.query_axis_var = tk.StringVar(value="x")
+        self.query_value_var = tk.StringVar()
 
     def _apply_chrome(self) -> None:
         if self._chrome_done:
@@ -603,6 +607,60 @@ class MathPrinterApp:
         footer.grid(row=2, column=0, sticky="ew", pady=(10, 0))
         tk.Label(
             footer,
+            text="坐标查询 · 输入 x 或 y 的值",
+            bg=LIGHT.surface_alt,
+            fg=LIGHT.text_tertiary,
+            font=(FONT, 9),
+        ).pack(anchor="w", pady=(0, 4))
+
+        query_row = tk.Frame(footer, bg=LIGHT.surface_alt)
+        query_row.pack(fill="x")
+
+        self.query_axis_control = SegmentedControl(
+            query_row,
+            values=["x", "y"],
+            display_values=["x =", "y ="],
+            variable=self.query_axis_var,
+            backdrop=LIGHT.surface_alt,
+            width=96,
+            height=32,
+        )
+        self.query_axis_control.pack(side="left")
+
+        self.query_input = RoundedEntry(
+            query_row,
+            textvariable=self.query_value_var,
+            width=96,
+            height=32,
+            font=(MONO, 11),
+            backdrop=LIGHT.surface_alt,
+        )
+        self.query_input.pack(side="left", fill="x", expand=True, padx=(6, 6))
+        self.query_entry = self.query_input.entry
+        self.query_entry.bind("<Return>", self._on_query_return)
+
+        self.query_button = PillButton(
+            query_row,
+            text="查找",
+            variant="secondary",
+            command=self.on_query_point,
+            width=60,
+            height=32,
+            font=(FONT, 10, "bold"),
+            backdrop=LIGHT.surface_alt,
+        )
+        self.query_button.pack(side="left")
+
+        tk.Label(
+            footer,
+            text="支持 pi/2、sqrt(3)、1/2 等写法",
+            bg=LIGHT.surface_alt,
+            fg=LIGHT.text_tertiary,
+            font=(FONT, 9),
+        ).pack(anchor="w", pady=(4, 9))
+
+        tk.Label(
+            footer,
             text="交点 · 使用当前可见曲线",
             bg=LIGHT.surface_alt,
             fg=LIGHT.text_tertiary,
@@ -980,16 +1038,31 @@ class MathPrinterApp:
         self._set_status("已清空曲线列表", kind="neutral")
 
     def on_clear_intersections(self) -> None:
-        if not self._intersections:
-            self._set_status("当前没有交点标记", kind="neutral")
+        if not self._intersections and self._query_result is None:
+            self._set_status("当前没有标记", kind="neutral")
             return
         self._intersections = []
+        self._query_result = None
         self._render()
-        self._set_status("已清除交点标记", kind="neutral")
+        self._set_status("已清除标记", kind="neutral")
+
+    def _prepare_visible(self) -> tuple[list[plotter.PlotCurve], list[str]]:
+        prepared: list[plotter.PlotCurve] = []
+        errors: list[str] = []
+        for curve in self.curves:
+            if not curve.visible:
+                continue
+            try:
+                prepared.append(self._prepare(curve))
+            except parser.ExpressionTimeout:
+                errors.append(f"{curve.label}: 解析超时")
+            except Exception as exc:  # noqa: BLE001
+                errors.append(f"{curve.label}: {exc}")
+        return prepared, errors
 
     def on_find_intersections(self) -> None:
-        visible = [curve for curve in self.curves if curve.visible]
-        if len(visible) < 2:
+        visible_count = sum(1 for curve in self.curves if curve.visible)
+        if visible_count < 2:
             self._set_status("至少需要两条可见曲线才能求交点", error=True)
             return
 
@@ -999,16 +1072,7 @@ class MathPrinterApp:
             self._set_status(str(exc), error=True)
             return
 
-        prepared: list[plotter.PlotCurve] = []
-        errors: list[str] = []
-        for curve in visible:
-            try:
-                prepared.append(self._prepare(curve))
-            except parser.ExpressionTimeout:
-                errors.append(f"{curve.label}: 解析超时")
-            except Exception as exc:  # noqa: BLE001
-                errors.append(f"{curve.label}: {exc}")
-
+        prepared, errors = self._prepare_visible()
         if len(prepared) < 2:
             message = "；".join(errors) if errors else "至少需要两条可解析的可见曲线"
             self._set_status(message[:160], error=True)
@@ -1048,6 +1112,82 @@ class MathPrinterApp:
         if result.note:
             suffix += f" · {result.note}"
         self._set_status(f"✓ 找到 {len(points)} 个交点{suffix}", kind="success")
+
+    def _on_query_return(self, _event=None):
+        self.on_query_point()
+        return "break"
+
+    def _parse_query_input(self) -> tuple[str, str]:
+        """读取查询输入；允许直接写 ``x=2`` / ``y=pi/2``。"""
+        raw = self.query_value_var.get().strip()
+        if not raw:
+            raise ValueError("请输入坐标值")
+
+        match = re.match(r"^([xXyY])\s*=\s*(.*)$", raw)
+        if match:
+            axis = match.group(1).lower()
+            raw = match.group(2).strip()
+            if not raw:
+                raise ValueError("请在等号后输入坐标值")
+            self.query_axis_var.set(axis)
+        else:
+            axis = self.query_axis_var.get()
+        return axis, raw
+
+    def on_query_point(self) -> None:
+        visible = [curve for curve in self.curves if curve.visible]
+        if not visible:
+            self._set_status("请先绘制至少一条可见曲线", error=True)
+            return
+
+        try:
+            spec = self._read_spec()
+            axis, raw = self._parse_query_input()
+            value = coords.parse_coordinate(raw)
+        except ValueError as exc:
+            self._set_status(str(exc), error=True)
+            return
+
+        prepared, errors = self._prepare_visible()
+        if not prepared:
+            message = "；".join(errors) if errors else "没有可解析的可见曲线"
+            self._set_status(message[:160], error=True)
+            return
+
+        self._set_status("正在查找坐标点…", kind="neutral")
+        self.root.update_idletasks()
+        try:
+            result = coords.find_points(prepared, spec, axis, value)
+        except Exception as exc:  # noqa: BLE001
+            self._set_status(f"坐标查询失败：{exc}", error=True)
+            return
+
+        self._intersections = []
+        self._query_result = result
+
+        exact, decimal = intersections.format_value(value)
+        value_text = exact if exact is not None else decimal
+        prefix = f"{axis} = {value_text}"
+
+        if not result.points:
+            self._render(keep_query=True)
+            note = result.note or "没有找到可见曲线上的点"
+            self._set_status(f"{prefix}：{note}", kind="neutral")
+            return
+
+        self._render(keep_query=True)
+        curve_count = len({point.curve for point in result.points})
+        suffix = ""
+        if result.truncated:
+            suffix = f"（共 {result.total} 个，已截断）"
+        elif len(result.points) > intersections.MAX_LABELS:
+            suffix = f"（标注前 {intersections.MAX_LABELS} 个）"
+        if result.note:
+            suffix += f" · {result.note}"
+        self._set_status(
+            f"✓ {prefix} 在 {curve_count} 条曲线上找到 {len(result.points)} 个点{suffix}",
+            kind="success",
+        )
 
     # ------------------------------------------------------------------ #
     # 绘制
@@ -1203,9 +1343,16 @@ class MathPrinterApp:
             log_y=self.log_y_var.get(),
         )
 
-    def _render(self, *, keep_intersections: bool = False) -> None:
+    def _render(
+        self,
+        *,
+        keep_intersections: bool = False,
+        keep_query: bool = False,
+    ) -> None:
         if not keep_intersections:
             self._intersections = []
+        if not keep_query:
+            self._query_result = None
         if not self.curves:
             self._draw_placeholder()
             return
@@ -1216,17 +1363,7 @@ class MathPrinterApp:
             self._set_status(str(exc), error=True)
             return
 
-        prepared: list[plotter.PlotCurve] = []
-        errors: list[str] = []
-        for curve in self.curves:
-            if not curve.visible:
-                continue
-            try:
-                prepared.append(self._prepare(curve))
-            except parser.ExpressionTimeout:
-                errors.append(f"{curve.label}: 解析超时")
-            except Exception as exc:  # noqa: BLE001
-                errors.append(f"{curve.label}: {exc}")
+        prepared, errors = self._prepare_visible()
 
         if not prepared:
             self._draw_placeholder()
@@ -1255,6 +1392,8 @@ class MathPrinterApp:
             ax = plotter.render_figure(self.figure, samples, spec)
             if keep_intersections and self._intersections:
                 intersections.annotate_axes(ax, self._intersections)
+            if keep_query and self._query_result is not None and self._query_result.points:
+                coords.annotate_query(ax, self._query_result)
         except Exception as exc:  # noqa: BLE001
             self._set_status(f"绘制失败：{exc}", error=True)
             return
@@ -1281,6 +1420,7 @@ class MathPrinterApp:
 
     def _draw_placeholder(self) -> None:
         self._intersections = []
+        self._query_result = None
         self.figure.clear()
         self.figure.patch.set_facecolor(LIGHT.card)
         ax = self.figure.add_subplot(111)

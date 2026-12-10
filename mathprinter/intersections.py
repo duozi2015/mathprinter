@@ -607,6 +607,29 @@ def _exact_form(value: float) -> str | None:
     return _to_unicode(best[1])
 
 
+_PI_DENOMINATORS = frozenset({1, 2, 3, 4, 6})
+_PI_MAX_NUMERATOR = 12
+_PI_MAX_ABS_COEFFICIENT = 2.0
+
+
+def _is_simple_pi_multiple(expression: sp.Expr) -> bool:
+    """只接受 ``π/6``、``3π/4``、``2π`` 这类简单倍数。
+
+    像 ``19π/6``、``11π/4`` 这样的交点坐标虽然数值上确实等于 π 的倍数，
+    但对读图帮助不大，直接退回小数更清楚。
+    """
+    coefficient = sp.simplify(expression / sp.pi)
+    if not coefficient.is_Rational:
+        return False
+    numerator = int(coefficient.p)
+    denominator = int(coefficient.q)
+    if denominator not in _PI_DENOMINATORS:
+        return False
+    if abs(numerator) > _PI_MAX_NUMERATOR:
+        return False
+    return abs(coefficient) <= _PI_MAX_ABS_COEFFICIENT
+
+
 def _is_nice(expression: sp.Expr) -> bool:
     if expression.is_Rational:
         return abs(int(expression.p)) <= 10_000 and int(expression.q) <= 64
@@ -618,6 +641,8 @@ def _is_nice(expression: sp.Expr) -> bool:
         return False
     if expression.is_Add and len(expression.args) > 1:
         return False
+    if expression.has(sp.pi):
+        return _is_simple_pi_multiple(expression)
     numerator, denominator = expression.as_numer_denom()
     if denominator.free_symbols or not denominator.is_Rational:
         return False
