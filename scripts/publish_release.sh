@@ -68,7 +68,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-if ! grep -qiE 'sha[-_ ]?256' "$NOTES_FILE"; then
+if ! grep -qF "$SHA" "$NOTES_FILE"; then
   {
     echo
     echo "### 校验"
