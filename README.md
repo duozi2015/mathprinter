@@ -2,7 +2,8 @@
 
 输入一个数学表达式，直接得到可缩放、可导出、可叠加对比的函数图像。
 
-基于 **tkinter + NumPy + Matplotlib + SymPy**，全部在本地运行。
+基于 **tkinter + NumPy + Matplotlib + SymPy**，表达式计算全部在本地运行。
+只有检查更新时会访问 GitHub，且可以关闭。
 
 ![直角坐标示例](examples/01_cartesian.png)
 
@@ -24,6 +25,9 @@
 - **亮色 Apple 风格界面**：玻璃卡片、圆角输入框、分段控件、状态胶囊与克制动效；
   macOS 下可选启用原生标题栏毛玻璃
 - **安全**：表达式走 SymPy 白名单解析，不执行任意代码，3 秒超时保护
+- **自动更新**：打包版启动时在后台检查 GitHub Releases；也可以点标题栏的
+  「检查更新」。下载后校验 SHA-256，支持退出应用、替换 .app 并自动重启；
+  无法自动安装时会打开 DMG 让你手动拖入 Applications
 
 ## 快速开始
 
@@ -81,10 +85,55 @@ MATHPINTER_REDUCED_MOTION=1 ./run.sh
 ```bash
 dist/MathPrinter.app/Contents/MacOS/MathPrinter --version
 dist/MathPrinter.app/Contents/MacOS/MathPrinter --self-test
+dist/MathPrinter.app/Contents/MacOS/MathPrinter --check-update
 ```
 
 > 本地 ad-hoc 签名适合自己使用。如果把 DMG 发给别人，对方首次打开可能需要在
 > “系统设置 → 隐私与安全性”里允许；正式分发建议使用 Apple Developer ID 签名和公证。
+
+### 发布到 GitHub Releases
+
+仓库：<https://github.com/duozi2015/mathprinter>
+
+构建完成后，用发布脚本打 tag 并上传 DMG：
+
+```bash
+./scripts/publish_release.sh
+```
+
+脚本会：
+
+1. 读取 `mathprinter.__version__`，生成 `v<版本>` 标签；
+2. 计算 DMG 的 SHA-256，并自动补进 Release 说明；
+3. 推送当前分支和 tag；
+4. 创建或更新 GitHub Release，把 `dist/MathPrinter-<版本>.dmg` 作为附件上传。
+
+也可以自己写发布说明：
+
+```bash
+NOTES_FILE=release-notes.md ./scripts/publish_release.sh
+```
+
+> 更新器会优先读取 GitHub Release 附件自带的 `sha256:` digest，同时兼容发布说明里的
+> `SHA-256: <64 位十六进制>` 行。两者都没有时会拒绝下载，避免安装未校验的文件。
+
+### 自动更新
+
+- 只有打包后的 `.app` 会在启动动画结束后自动检查更新；源码运行和测试环境保持离线。
+- 发现新版本时会询问：**是**下载并安装、**否**稍后提醒、**取消**跳过这个版本。
+- 下载完成后先校验 SHA-256，再挂载 DMG 并用 `codesign --verify` 检查应用签名。
+- 如果应用位于可写的 `/Applications`，会启动一个脱离主进程的安装脚本：
+  等待应用退出 → 替换 `MathPrinter.app` → 重新打开；复制失败会回滚旧版本。
+- 如果没有写权限、不是打包版，或自动安装失败，会打开 DMG，手动拖入 Applications 即可。
+- 想关闭自动检查（手动「检查更新」仍然可用）：
+
+```bash
+MATHPINTER_DISABLE_UPDATE_CHECK=1 open -a MathPrinter
+```
+
+> 自动更新不会绕过 Gatekeeper。当前仍使用 ad-hoc 签名，新版本首次启动如果被拦截，
+> 需要在“系统设置 → 隐私与安全性”中允许。拿到 Apple Developer ID 后，可继续在
+> `mathprinter/update.py` 中增加公证校验和签名身份检查。
 
 ## 使用
 
@@ -179,8 +228,9 @@ math_printer/
 │   ├── plotter.py          # 采样、断点处理、自动纵轴、渲染
 │   ├── intersections.py    # 交点检测、分数/π 格式化、画布标注
 │   ├── coords.py           # 按 x/y 坐标查询曲线上的对应点
+│   ├── update.py           # GitHub Releases 检查、下载、SHA-256 校验与安装
 │   ├── model.py            # 数据类、亮/暗调色板与图表主题
-│   ├── app.py              # tkinter 界面、曲线列表、事件绑定
+│   ├── app.py              # tkinter 界面、曲线列表、事件绑定、更新提示
 │   └── ui/
 │       ├── theme.py        # 颜色、字体、圆角、动效 token
 │       ├── glass.py        # Pillow 磨砂纹理、圆角卡片、阴影
@@ -189,6 +239,7 @@ math_printer/
 │       ├── anim.py         # after() 补间动画与 reduced-motion
 │       └── vibrancy.py     # macOS 原生标题栏毛玻璃（可选）
 ├── scripts/make_icon.py    # 生成 1024px 图标与 .icns
+├── scripts/publish_release.sh  # 打 tag、上传 DMG 到 GitHub Releases
 ├── tests/                  # pytest 单元 / 冒烟测试
 ├── examples/preview.py     # 无界面生成示例图
 ├── design.md               # 初版设计文档
@@ -203,7 +254,7 @@ math_printer/
 ```
 
 覆盖 LaTeX 转换、表达式解析与安全拦截、断点/自动纵轴、三种绘图模式、交点检测、
-x/y 坐标查询、界面冒烟测试。
+x/y 坐标查询、更新版本比较 / Release 解析 / SHA-256 校验 / 设置持久化、界面冒烟测试。
 
 ## 已知限制
 

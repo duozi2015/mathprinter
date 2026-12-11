@@ -54,6 +54,7 @@ hdiutil create \
 echo
 echo "完成：$DMG"
 shasum -a 256 "$DMG"
+echo "发布到 GitHub Releases：./scripts/publish_release.sh"
 
 if [[ "${SMOKE:-0}" == "1" ]]; then
   echo "启动应用做 5 秒冒烟测试…"

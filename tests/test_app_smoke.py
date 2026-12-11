@@ -207,8 +207,13 @@ def test_query_point_from_app():
         root.destroy()
 
 
-def test_query_input_prefix_overrides_axis_control():
+def test_query_input_prefix_overrides_axis_control(monkeypatch):
     root = _new_root_or_skip()
+    from mathprinter import app as app_module
+
+    # x^2 在采样网格上的最小值接近 0，会触发对数轴询问；这里只测 y 查询。
+    monkeypatch.setattr(app_module.messagebox, "askyesno", lambda *a, **k: False)
+
     try:
         from mathprinter.app import MathPrinterApp
 
@@ -281,5 +286,73 @@ def test_clear_marks_also_clears_coordinate_query():
         app.on_clear_intersections()
         assert app._query_result is None
         assert len(app.figure.axes[0].texts) == 0
+    finally:
+        root.destroy()
+
+
+def test_auto_update_respects_environment_gate(monkeypatch):
+    root = _new_root_or_skip()
+    from mathprinter import app as app_module
+
+    try:
+        app = app_module.MathPrinterApp(root)
+        calls = []
+        monkeypatch.setattr(app_module.update, "auto_check_enabled", lambda: False)
+        monkeypatch.setattr(app, "check_updates", lambda **kwargs: calls.append(kwargs))
+
+        app._maybe_auto_update()
+        assert calls == []
+
+        monkeypatch.setattr(app_module.update, "auto_check_enabled", lambda: True)
+        app._maybe_auto_update()
+        assert calls == [{"manual": False}]
+    finally:
+        root.destroy()
+
+
+def test_update_button_and_skip_flow(monkeypatch):
+    root = _new_root_or_skip()
+    from mathprinter import app as app_module
+
+    try:
+        app = app_module.MathPrinterApp(root)
+        assert app.update_button.text == "检查更新"
+
+        saved = {}
+        monkeypatch.setattr(app, "_remember_last_check", lambda: None)
+        monkeypatch.setattr(
+            app_module.messagebox,
+            "askyesnocancel",
+            lambda *args, **kwargs: None,
+        )
+        monkeypatch.setattr(
+            app_module.update,
+            "update_settings",
+            lambda **changes: saved.update(changes),
+        )
+
+        release = app_module.update.ReleaseInfo(
+            version="1.5.0",
+            tag="v1.5.0",
+            title="MathPrinter v1.5.0",
+            page_url="https://example.com",
+            notes="本次更新说明",
+            dmg_url="https://example.com/MathPrinter-1.5.0.dmg",
+            dmg_name="MathPrinter-1.5.0.dmg",
+            sha256="a" * 64,
+        )
+        app._update_busy = True
+        app._handle_checked_update(
+            {
+                "manual": True,
+                "skipped": "",
+                "release": release,
+                "newer": True,
+            }
+        )
+
+        assert saved["skipped_version"] == "1.5.0"
+        assert app.status_label.cget("text") == "已跳过 v1.5.0"
+        assert app._update_busy is False
     finally:
         root.destroy()

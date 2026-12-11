@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import os
+import queue
 import re
+import sys
+import threading
 import tkinter as tk
 from tkinter import font as tkfont
 from tkinter import messagebox, ttk
@@ -16,7 +20,7 @@ from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolb
 from matplotlib.figure import Figure
 from PIL import ImageTk
 
-from . import __version__, coords, intersections, parser, plotter
+from . import __version__, coords, intersections, parser, plotter, update
 from .model import (
     MODE_LABELS,
     MODE_VARIABLES,
@@ -77,6 +81,11 @@ class MathPrinterApp:
         self._query_result: coords.QueryResult | None = None
         self._splash: SplashOverlay | None = None
         self._splash_active = False
+        self._update_busy = False
+        self._update_auto_checked = False
+        self._update_queue: queue.Queue = queue.Queue()
+        self._update_poll_job = None
+        self._update_last_percent = -1
 
         apply_matplotlib_fonts()
         self._configure_window()
@@ -172,6 +181,7 @@ class MathPrinterApp:
             self.expr1_entry.focus_set()
         except tk.TclError:
             pass
+        self._schedule_auto_update_check()
 
     def _splash_blocks_input(self) -> bool:
         """遮罩真正显示时才拦截回车，隐藏窗口（测试）不拦截。"""
@@ -182,6 +192,298 @@ class MathPrinterApp:
             return bool(splash.canvas.winfo_ismapped())
         except tk.TclError:
             return False
+
+    # ------------------------------------------------------------------ #
+    # 自动更新
+    # ------------------------------------------------------------------ #
+
+    def _update_debug(self, message: str) -> None:
+        if os.environ.get("MATHPINTER_UPDATE_DEBUG") == "1":
+            print(f"[update] {message}", file=sys.stderr, flush=True)
+
+    def _schedule_auto_update_check(self) -> None:
+        if self._update_auto_checked:
+            return
+        self._update_auto_checked = True
+        enabled = update.auto_check_enabled()
+        self._update_debug(
+            f"scheduled auto check: enabled={enabled} frozen={getattr(sys, 'frozen', False)!r}"
+        )
+        if not enabled:
+            return
+        try:
+            self.root.after(700, self._maybe_auto_update)
+        except tk.TclError:
+            pass
+
+    def _maybe_auto_update(self) -> None:
+        self._update_debug("auto check timer fired")
+        if update.auto_check_enabled():
+            self.check_updates(manual=False)
+
+    def check_updates(self, *, manual: bool = False) -> None:
+        """检查更新；网络请求放在后台线程，UI 只通过队列接收结果。"""
+        if self._update_busy:
+            if manual:
+                self._set_status("正在检查或下载更新，请稍候…", kind="neutral")
+            return
+
+        self._update_debug(f"checking updates (manual={manual})")
+        self._update_busy = True
+        self._update_last_percent = -1
+        try:
+            self.update_button.set_enabled(False)
+        except tk.TclError:
+            pass
+        if manual:
+            self._set_status("正在检查更新…", kind="neutral")
+
+        settings = update.load_settings()
+        skipped = str(settings.get("skipped_version") or "")
+        threading.Thread(
+            target=self._update_check_worker,
+            args=(manual, skipped),
+            daemon=True,
+            name="mathprinter-update-check",
+        ).start()
+        self._ensure_update_poll()
+
+    def _update_check_worker(self, manual: bool, skipped: str) -> None:
+        try:
+            release = update.fetch_latest_release()
+            newer = update.is_newer(release.version, __version__)
+            self._update_debug(
+                f"check result: latest={release.version} newer={newer}"
+            )
+        except Exception as exc:  # noqa: BLE001 - 统一交给 UI 展示
+            self._update_debug(f"check failed: {exc}")
+            self._update_queue.put(
+                ("check_error", {"manual": manual, "message": str(exc)})
+            )
+            return
+        self._update_queue.put(
+            (
+                "checked",
+                {
+                    "manual": manual,
+                    "skipped": skipped,
+                    "release": release,
+                    "newer": newer,
+                },
+            )
+        )
+
+    def _ensure_update_poll(self) -> None:
+        if self._update_poll_job is not None:
+            return
+        try:
+            self._update_poll_job = self.root.after(100, self._poll_update_queue)
+        except tk.TclError:
+            self._update_poll_job = None
+
+    def _poll_update_queue(self) -> None:
+        self._update_poll_job = None
+        try:
+            while True:
+                kind, payload = self._update_queue.get_nowait()
+                self._handle_update_event(kind, payload)
+        except queue.Empty:
+            pass
+
+        if self._update_busy:
+            try:
+                self._update_poll_job = self.root.after(100, self._poll_update_queue)
+            except tk.TclError:
+                self._update_poll_job = None
+
+    def _handle_update_event(self, kind: str, payload: dict) -> None:
+        if kind == "progress":
+            total = payload.get("total")
+            done = int(payload.get("done") or 0)
+            if isinstance(total, int) and total > 0:
+                percent = min(100, int(done * 100 / total))
+                if percent != self._update_last_percent:
+                    self._update_last_percent = percent
+                    self._set_status(
+                        f"正在下载 v{payload.get('version', '')}… {percent}%",
+                        kind="neutral",
+                    )
+            return
+
+        if kind == "check_error":
+            if payload.get("manual"):
+                self._finish_update(f"检查更新失败：{payload.get('message', '')}", error=True)
+            else:
+                self._finish_update()
+            return
+
+        if kind == "checked":
+            self._handle_checked_update(payload)
+            return
+
+        if kind == "download_error":
+            self._finish_update(f"下载更新失败：{payload.get('message', '')}", error=True)
+            return
+
+        if kind == "downloaded":
+            self._handle_downloaded_update(payload)
+
+    def _handle_checked_update(self, payload: dict) -> None:
+        release: update.ReleaseInfo = payload["release"]
+        manual = bool(payload.get("manual"))
+        skipped = str(payload.get("skipped") or "")
+        self._update_debug(
+            f"handle checked: version={release.version} manual={manual} "
+            f"newer={payload.get('newer')} skipped={skipped!r}"
+        )
+        self._remember_last_check()
+
+        if not payload.get("newer"):
+            if manual:
+                self._finish_update(
+                    f"✓ 已是最新版本（v{__version__}）", kind="success"
+                )
+            else:
+                self._finish_update()
+            return
+
+        if not manual and skipped == release.version:
+            self._finish_update()
+            return
+
+        note = re.sub(r"\s+", " ", release.notes or "").strip()
+        if len(note) > 520:
+            note = note[:517] + "…"
+        message = (
+            f"发现新版本 v{release.version}（当前 v{__version__}）。\n\n"
+            + (f"{note}\n\n" if note else "")
+            + "「是」下载并安装\n"
+            + "「否」稍后提醒\n"
+            + "「取消」跳过这个版本"
+        )
+        answer = messagebox.askyesnocancel("发现新版本", message, parent=self.root)
+
+        if answer is None:
+            try:
+                update.update_settings(
+                    skipped_version=release.version, last_check=update.now_iso()
+                )
+            except OSError:
+                pass
+            self._finish_update(f"已跳过 v{release.version}", kind="neutral")
+            return
+
+        if not answer:
+            self._finish_update(
+                f"发现 v{release.version}，可稍后点击「检查更新」", kind="neutral"
+            )
+            return
+
+        try:
+            update.update_settings(skipped_version="", last_check=update.now_iso())
+        except OSError:
+            pass
+        self._set_status(f"正在下载 v{release.version}…", kind="neutral")
+        threading.Thread(
+            target=self._update_download_worker,
+            args=(release,),
+            daemon=True,
+            name="mathprinter-update-download",
+        ).start()
+
+    def _update_download_worker(self, release: update.ReleaseInfo) -> None:
+        def report(done: int, total: int | None) -> None:
+            self._update_queue.put(
+                (
+                    "progress",
+                    {"version": release.version, "done": done, "total": total},
+                )
+            )
+
+        try:
+            dmg = update.download_update(release, progress=report)
+            update.verify_dmg(dmg)
+            app_path = update.freeze_app_path()
+            installable = bool(app_path and update.can_auto_install(app_path))
+        except Exception as exc:  # noqa: BLE001 - 统一交给 UI 展示
+            self._update_queue.put(("download_error", {"message": str(exc)}))
+            return
+
+        self._update_queue.put(
+            (
+                "downloaded",
+                {
+                    "release": release,
+                    "dmg": str(dmg),
+                    "app": str(app_path) if app_path is not None else None,
+                    "installable": installable,
+                },
+            )
+        )
+
+    def _handle_downloaded_update(self, payload: dict) -> None:
+        release: update.ReleaseInfo = payload["release"]
+        dmg = payload["dmg"]
+        self._remember_last_check()
+
+        if payload.get("installable"):
+            answer = messagebox.askyesno(
+                "安装更新",
+                f"v{release.version} 已下载并通过 SHA-256 校验。\n\n"
+                "现在退出并安装吗？安装完成后应用会自动重新打开。",
+                parent=self.root,
+            )
+            if answer:
+                try:
+                    log_path = update.launch_install_helper(dmg, payload.get("app"))
+                except Exception as exc:  # noqa: BLE001
+                    self._open_dmg_fallback(
+                        dmg,
+                        f"无法启动自动安装：{exc}\n\n已为你打开安装包，请手动拖入 Applications。",
+                    )
+                    return
+                self._set_status("正在退出并安装更新…", kind="neutral")
+                try:
+                    self.root.after(250, self.root.destroy)
+                except tk.TclError:
+                    pass
+                # 日志位置便于排查安装脚本问题。
+                self._update_last_log = log_path
+                return
+
+        self._open_dmg_fallback(
+            dmg,
+            f"v{release.version} 已下载并通过 SHA-256 校验。\n\n"
+            "安装包已在 Finder 中打开，请把 MathPrinter 拖入 Applications。",
+        )
+
+    def _open_dmg_fallback(self, dmg: str, message: str) -> None:
+        try:
+            update.open_path(dmg)
+        except Exception as exc:  # noqa: BLE001
+            self._finish_update(f"无法打开安装包：{exc}", error=True)
+            return
+        messagebox.showinfo("更新已下载", message, parent=self.root)
+        self._finish_update("已下载更新，等待手动安装", kind="neutral")
+
+    def _remember_last_check(self) -> None:
+        try:
+            path = update.settings_path()
+            update.update_settings(last_check=update.now_iso())
+            self._update_debug(f"settings saved: {path}")
+        except OSError as exc:
+            self._update_debug(f"settings save failed: {exc}")
+
+    def _finish_update(
+        self, message: str | None = None, *, error: bool = False, kind: str | None = None
+    ) -> None:
+        self._update_busy = False
+        try:
+            self.update_button.set_enabled(True)
+        except tk.TclError:
+            pass
+        if message is not None:
+            self._set_status(message, error=error, kind=kind)
 
     # ------------------------------------------------------------------ #
     # 布局
@@ -245,7 +547,27 @@ class MathPrinterApp:
 
         tk.Label(
             title_row,
-            text="安全解析 · 无需联网",
+            text=f"v{__version__}",
+            bg=LIGHT.card,
+            fg=LIGHT.text_tertiary,
+            font=(MONO, 10),
+        ).pack(side="right", padx=(10, 0), pady=(5, 0))
+
+        self.update_button = PillButton(
+            title_row,
+            text="检查更新",
+            variant="ghost",
+            command=lambda: self.check_updates(manual=True),
+            width=86,
+            height=30,
+            font=(FONT, 10),
+            backdrop=LIGHT.card,
+        )
+        self.update_button.pack(side="right", padx=(10, 2), pady=(2, 0))
+
+        tk.Label(
+            title_row,
+            text="本地计算 · 安全解析",
             bg=LIGHT.accent_soft,
             fg=LIGHT.accent,
             font=(FONT, 10),
