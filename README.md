@@ -128,7 +128,9 @@ NOTES_FILE=release-notes.md ./scripts/publish_release.sh
 - 想关闭自动检查（手动「检查更新」仍然可用）：
 
 ```bash
-MATHPINTER_DISABLE_UPDATE_CHECK=1 open -a MathPrinter
+open -a MathPrinter --env MATHPINTER_DISABLE_UPDATE_CHECK=1
+# 或直接运行二进制以继承当前 shell 的环境变量：
+MATHPINTER_DISABLE_UPDATE_CHECK=1 /Applications/MathPrinter.app/Contents/MacOS/MathPrinter
 ```
 
 > 自动更新不会绕过 Gatekeeper。当前仍使用 ad-hoc 签名，新版本首次启动如果被拦截，
